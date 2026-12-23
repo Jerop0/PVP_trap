@@ -1,0 +1,74 @@
+name: Build Android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: "apk = install on your phone, aab = upload to Google Play"
+        type: choice
+        options: [apk, aab]
+        default: apk
+
+concurrency:
+  group: unity-build
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check that the Unity secrets exist
+        env:
+          LICENSE: ${{ secrets.UNITY_LICENSE }}
+          EMAIL: ${{ secrets.UNITY_EMAIL }}
+          PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          KIND: ${{ inputs.kind }}
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$LICENSE" ] || [ -z "$EMAIL" ] || [ -z "$PASSWORD" ]; then
+            echo "::error::Add UNITY_LICENSE, UNITY_EMAIL and UNITY_PASSWORD in Settings > Secrets and variables > Actions. See README.md."
+            exit 1
+          fi
+          if [ "$KIND" = "aab" ] && [ -z "$KEY" ]; then
+            echo "::error::An aab for Google Play must be signed. Add the ANDROID_ secrets first. See README.md."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+
+      - name: Make room for the Unity image
+        uses: jlumbroso/free-disk-space@v1.3.1
+
+      - uses: actions/cache@v5
+        with:
+          path: Library
+          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-Android-
+
+      - name: Build
+        uses: game-ci/unity-builder@v5
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: Android
+          buildName: RuneTrap
+          buildMethod: ProjectSetup.BuildFromCommandLine
+          versioning: Custom
+          version: 0.1.${{ github.run_number }}
+          androidExportType: ${{ inputs.kind == 'aab' && 'androidAppBundle' || 'androidPackage' }}
+          androidKeystoreName: ${{ inputs.kind == 'aab' && 'upload.keystore' || '' }}
+          androidKeystoreBase64: ${{ inputs.kind == 'aab' && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          androidKeystorePass: ${{ inputs.kind == 'aab' && secrets.ANDROID_KEYSTORE_PASS || '' }}
+          androidKeyaliasName: ${{ inputs.kind == 'aab' && secrets.ANDROID_KEYALIAS_NAME || '' }}
+          androidKeyaliasPass: ${{ inputs.kind == 'aab' && secrets.ANDROID_KEYALIAS_PASS || '' }}
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: RuneTrap-Android
+          path: build/Android
+          if-no-files-found: error

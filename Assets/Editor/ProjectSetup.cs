@@ -1,0 +1,137 @@
+using System;
+using System.IO;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+// Prepares the project by itself (model import, materials, scene) and builds the Android app.
+public class ModelRules : AssetPostprocessor
+{
+    void OnPreprocessModel()
+    {
+        if (!assetPath.Contains("Resources/Models")) return;
+        var m = (ModelImporter)assetImporter;
+        string file = Path.GetFileNameWithoutExtension(assetPath);
+        bool hero = Enum.GetNames(typeof(RuneTrap.Core.ClassId)).Contains(file) || file.StartsWith("Skeleton_");
+        m.materialImportMode = ModelImporterMaterialImportMode.None;
+        m.animationType = hero ? ModelImporterAnimationType.Legacy : ModelImporterAnimationType.None;
+        m.importAnimation = hero;
+        m.importCameras = m.importLights = false;
+    }
+}
+
+[InitializeOnLoad]
+public static class ProjectSetup
+{
+    const string ScenePath = "Assets/Main.unity";
+
+    static ProjectSetup()
+    {
+        if (!Application.isBatchMode) EditorApplication.delayCall += Prepare;
+    }
+
+    [MenuItem("Rune Trap/Prepare project")]
+    public static void Prepare()
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+        // If a model was imported before ModelRules was ready, import it again.
+        foreach (string guid in AssetDatabase.FindAssets("t:Model", new[] { "Assets/Resources/Models" }))
+        {
+            string model = AssetDatabase.GUIDToAssetPath(guid);
+            var importer = AssetImporter.GetAtPath(model) as ModelImporter;
+            if (importer != null && importer.materialImportMode != ModelImporterMaterialImportMode.None)
+                AssetDatabase.ImportAsset(model, ImportAssetOptions.ForceUpdate);
+        }
+        MakeMaterial("Lit", "Standard");
+        MakeMaterial("Glow", "Sprites/Default");
+        if (!File.Exists(ScenePath))
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            EditorSceneManager.SaveScene(scene, ScenePath);
+        }
+        EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+
+        // The controls use the classic Input class.
+        var settings = Unsupported.GetSerializedAssetInterfaceSingleton("PlayerSettings");
+        if (settings != null)
+        {
+            var so = new SerializedObject(settings);
+            var p = so.FindProperty("activeInputHandler");
+            if (p != null && p.intValue != 0) { p.intValue = 0; so.ApplyModifiedPropertiesWithoutUndo(); }
+        }
+        AssetDatabase.SaveAssets();
+    }
+
+    static void MakeMaterial(string name, string shader)
+    {
+        string path = "Assets/Resources/Materials/" + name + ".mat";
+        if (File.Exists(path)) return;
+        Directory.CreateDirectory("Assets/Resources/Materials");
+        AssetDatabase.Refresh();
+        var m = new Material(Shader.Find(shader));
+        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.05f);
+        AssetDatabase.CreateAsset(m, path);
+    }
+
+    [MenuItem("Rune Trap/Build Android APK")]
+    public static void BuildFromMenu() { Build("Builds/RuneTrap.apk", false); }
+
+    // GitHub calls this one.
+    public static void BuildFromCommandLine()
+    {
+        bool bundle = Arg("androidExportType") == "androidAppBundle";
+        string path = Arg("customBuildPath");
+        if (path == "") path = bundle ? "build/Android/RuneTrap.aab" : "build/Android/RuneTrap.apk";
+        if (Arg("buildVersion") != "") PlayerSettings.bundleVersion = Arg("buildVersion");
+        int code;
+        if (int.TryParse(Arg("androidVersionCode"), out code)) PlayerSettings.Android.bundleVersionCode = code;
+        if (Arg("androidKeystoreName") != "" && Arg("androidKeystorePass") != "")
+        {
+            PlayerSettings.Android.useCustomKeystore = true;
+            PlayerSettings.Android.keystoreName = Path.GetFullPath(Arg("androidKeystoreName"));
+            PlayerSettings.Android.keystorePass = Arg("androidKeystorePass");
+            PlayerSettings.Android.keyaliasName = Arg("androidKeyaliasName");
+            PlayerSettings.Android.keyaliasPass = Arg("androidKeyaliasPass");
+        }
+        bool ok = false;
+        try { ok = Build(path, bundle); }
+        catch (Exception e) { Debug.LogException(e); }
+        EditorApplication.Exit(ok ? 0 : 1);
+    }
+
+    static bool Build(string path, bool bundle)
+    {
+        Prepare();
+        PlayerSettings.companyName = "My Studio";
+        PlayerSettings.productName = "Rune Trap";
+        // CHANGE THIS before the first Google Play upload. It can never change afterwards.
+        PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.mystudio.runetrap");
+        PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+        PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+        PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;   // newest installed
+        PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+        PlayerSettings.stripEngineCode = false;
+        PlayerSettings.Android.forceInternetPermission = true;      // PvP
+        EditorUserBuildSettings.buildAppBundle = bundle;
+
+        BuildReport report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+        {
+            scenes = new[] { ScenePath },
+            locationPathName = path,
+            target = BuildTarget.Android,
+            targetGroup = BuildTargetGroup.Android,
+        });
+        Debug.Log("Build " + report.summary.result + ": " + path);
+        return report.summary.result == BuildResult.Succeeded;
+    }
+
+    static string Arg(string name)
+    {
+        string[] a = Environment.GetCommandLineArgs();
+        int i = Array.IndexOf(a, "-" + name);
+        return i >= 0 && i + 1 < a.Length && !a[i + 1].StartsWith("-") ? a[i + 1] : "";
+    }
+}
