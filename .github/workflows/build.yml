@@ -36,6 +36,22 @@ jobs:
             echo "::error::An aab for Google Play must be signed. Add the ANDROID_ secrets first. See README.md."
             exit 1
           fi
+          # A line break or space pasted after the email breaks the Unity login, so remove it.
+          CLEAN=$(printf '%s' "$EMAIL" | tr -d '[:space:]')
+          echo "::add-mask::$CLEAN"
+          echo "UNITY_EMAIL_CLEAN=$CLEAN" >> "$GITHUB_ENV"
+          case "$CLEAN" in
+            *@*.*) ;;
+            *) echo "::error::UNITY_EMAIL does not look like an email address."; exit 1 ;;
+          esac
+          case "$PASSWORD" in
+            [[:space:]]*|*[[:space:]]) echo "::error::UNITY_PASSWORD starts or ends with a space or line break. Save it again without that."; exit 1 ;;
+            *[\"\\]*) echo "::error::UNITY_PASSWORD contains a quote or backslash, which the build tool cannot pass on. Use another password."; exit 1 ;;
+          esac
+          case "$LICENSE" in
+            *"<License id="*"</root>"*) ;;
+            *) echo "::error::UNITY_LICENSE is not the full text of the .ulf file."; exit 1 ;;
+          esac
 
       - uses: actions/checkout@v5
 
@@ -52,7 +68,7 @@ jobs:
         uses: game-ci/unity-builder@v5
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_EMAIL: ${{ env.UNITY_EMAIL_CLEAN }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           targetPlatform: Android
