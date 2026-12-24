@@ -105,6 +105,7 @@ jobs:
   screens:
     needs: android
     if: inputs.kind != 'aab'
+    permissions: { contents: read, checks: write }      # the test runner stores its results as a check
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -132,7 +133,6 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           testMode: playmode
-          coverageEnabled: false
           artifactsPath: playmode
       - name: Show results
         if: always()

@@ -84,6 +84,14 @@ jobs:
         run: |
           image="ghcr.io/$(echo '${{ github.repository_owner }}' | tr A-Z a-z)/runetrap-api:${{ github.sha }}"
           echo "$TOKEN" | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
-          docker build -t "$image" server/Api
-          docker push "$image"
-          echo "::notice::Server image $image"
+          # The label ties the package to this repository, so that its token may write to it.
+          show() { echo "::error title=$1::$(tail -c 1500 out.txt | tr -d '\r' | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; }
+          docker build --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" -t "$image" server/Api > out.txt 2>&1 || { cat out.txt; show "Image build"; exit 1; }
+          # The registry sometimes drops an upload. Parts that arrived are not sent again.
+          for try in 1 2 3; do
+            if docker push "$image" > out.txt 2>&1; then echo "::notice::Server image $image"; exit 0; fi
+            cat out.txt
+            sleep $((try * 5))
+          done
+          show "Image push"
+          exit 1
