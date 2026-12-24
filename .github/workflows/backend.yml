@@ -13,9 +13,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  # Two jobs at the same time: the game rules need no database, the server tests do.
+  rules:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: 10.0.x }
+      - name: Compile the shared game rules
+        run: dotnet build server/Core -c Release
+      - name: Gameplay tests
+        run: dotnet test server/Tests -c Release --filter "FullyQualifiedName!~ApiTests" --logger "trx;LogFileName=tests.trx" --results-directory results
+      - name: Show results as annotations
+        if: always()
+        run: python3 .github/scripts/report_tests.py results/tests.trx
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: Test-Results-Rules, path: results, if-no-files-found: ignore }
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17-bookworm
@@ -28,24 +47,22 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
         with: { dotnet-version: 10.0.x }
-      - name: Compile the shared game rules
-        run: dotnet build server/Core -c Release
-      - name: Compile the backend
-        run: dotnet build server/Api -c Release
-      - name: Compile the tests
+      - name: Compile the backend and its tests
         run: dotnet build server/Tests -c Release
       - name: Check the migrations on an empty database, twice
         run: |
-          dotnet server/Api/bin/Release/net10.0/RuneTrap.Api.dll --migrate-only
-          dotnet server/Api/bin/Release/net10.0/RuneTrap.Api.dll --migrate-only
-      - name: Gameplay and backend tests
-        run: dotnet test server/Tests -c Release --no-build --logger "trx;LogFileName=tests.trx" --results-directory results
+          dotnet build server/Api -c Release --no-restore
+          cd server/Api/bin/Release/net10.0
+          dotnet RuneTrap.Api.dll --migrate-only
+          dotnet RuneTrap.Api.dll --migrate-only
+      - name: Backend tests
+        run: dotnet test server/Tests -c Release --no-build --filter "FullyQualifiedName~ApiTests" --logger "trx;LogFileName=tests.trx" --results-directory results
       - name: Show results as annotations
         if: always()
         run: python3 .github/scripts/report_tests.py results/tests.trx
       - uses: actions/upload-artifact@v6
         if: always()
-        with: { name: Test-Results, path: results, if-no-files-found: ignore }
+        with: { name: Test-Results-Server, path: results, if-no-files-found: ignore }
       - name: Package the backend
         run: dotnet publish server/Api -c Release -o publish
       - uses: actions/upload-artifact@v6
@@ -54,7 +71,7 @@ jobs:
         with: { name: Database-Migrations, path: server/Api/Migrations, if-no-files-found: error }
 
   image:
-    needs: test
+    needs: [rules, server]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions: { contents: read, packages: write }

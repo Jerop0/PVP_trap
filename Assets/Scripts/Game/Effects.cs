@@ -345,7 +345,7 @@ namespace RuneTrap
                 case Effect.Meteor: case Effect.SolarCollapse: case Effect.EmberSeal: Decal(Art.Runes, true, pos, 1.5f, c, 0.6f); break;
                 case Effect.StormThread: case Effect.AncestralStorm: Decal(Art.Runes, true, pos, 2, c, 0.7f); Dust.Burst(Kind.Spark, pos + Vector3.up * 0.4f, 12, c, 4, 0.25f, 0.35f); break;
                 case Effect.Teleport: case Effect.Ambush: Dust.Burst(Kind.Glow, pos + Vector3.up, 18, c, 3, 0.4f, 0.5f); Dust.Burst(Kind.Smoke, pos + Vector3.up * 0.5f, 8, new Color(c.r * 0.4f, c.g * 0.4f, c.b * 0.5f, 0.6f), 1.2f, 1.1f, 0.6f); break;
-                case Effect.Summon: case Effect.Portal: case Effect.HealingRoots: Decal(Art.Runes, true, pos, 2.2f, c, 0.9f); Dust.Circle(Kind.Glow, pos, 1.8f, 18, c, 2, 0.6f, 0.35f, 0.8f); break;
+                case Effect.Summon: case Effect.IceClones: case Effect.Portal: case Effect.HealingRoots: Decal(Art.Runes, true, pos, 2.2f, c, 0.9f); Dust.Circle(Kind.Glow, pos, 1.8f, 18, c, 2, 0.6f, 0.35f, 0.8f); break;
             }
         }
 

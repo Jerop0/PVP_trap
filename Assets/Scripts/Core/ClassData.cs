@@ -27,7 +27,7 @@ namespace RuneTrap.Core
         SpiritTotem, StormThread, SpiritLink, AncestralStorm,
         Dodge,
         Shockwave, RockFall, Teleport, FireTornado, BurnGround, FireBarrier, FlameSectors, IceSpikes, IceBurst,
-        Summon, PoisonPool, HealingRoots, ToxicBurst, Portal, BreakFloor, Ambush, MendAlly, VoidLance
+        Summon, PoisonPool, HealingRoots, ToxicBurst, Portal, BreakFloor, Ambush, MendAlly, VoidLance, IceClones
     }
 
     public class Ability

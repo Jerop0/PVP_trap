@@ -742,6 +742,7 @@ namespace RuneTrap.Core
                     AddZone(f, a, ZoneKind.Meteor, f.Pos + f.Facing * 0.9f, a.Radius, 0.45f, dmg);
                     break;
                 case Effect.Summon:
+                case Effect.IceClones:
                 case Effect.HealingRoots:
                 case Effect.Portal:
                     CallUnits(f, a);
