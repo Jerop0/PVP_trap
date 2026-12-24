@@ -6,7 +6,7 @@ namespace RuneTrap
     // Starts by itself in any scene: camera, light, arena, menu and matches are all created here.
     public class GameMain : MonoBehaviour
     {
-        enum State { Menu, Train, Missions, Pvp, Hero, Shop, Countdown, Fight, Between, Result }
+        enum State { Choose, Menu, Train, Missions, Pvp, Hero, Shop, Countdown, Fight, Between, Result }
         enum Mode { Train, Mission, Hunt, Pvp }
 
         static readonly float[] BotSkill = { 0.15f, 0.55f, 1f };
@@ -62,13 +62,22 @@ namespace RuneTrap
             sun.shadows = LightShadows.Soft;
             sun.transform.rotation = Quaternion.Euler(52, -35, 0);
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.45f, 0.47f, 0.58f);
-            RenderSettings.fog = false;
+            RenderSettings.ambientLight = new Color(0.52f, 0.56f, 0.68f);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogStartDistance = 17f;
+            RenderSettings.fogEndDistance = 46f;
+            RenderSettings.fogColor = new Color(0.21f,0.25f,0.39f);
+            var rim = new GameObject("Twilight").AddComponent<Light>();
+            rim.type = LightType.Directional;
+            rim.color = new Color(0.44f,0.68f,1f);
+            rim.intensity = 0.68f;
+            rim.transform.rotation = Quaternion.Euler(24,147,0);
             QualitySettings.shadowDistance = 45;
 
             sounds = new Sounds(gameObject);
             profile.Load(PlayerPrefs.GetInt);
-            pick = (ClassId)PlayerPrefs.GetInt("class", 0);
+            pick = (ClassId)(profile.Vocation >= 0 ? profile.Vocation : Mathf.Clamp(PlayerPrefs.GetInt("class", 0),0,3));
             arena = new ArenaView(new Duel(ClassId.Guardian, new Progress(), ClassId.Hunter, new Progress()));
             ToMenu();
         }
@@ -79,7 +88,7 @@ namespace RuneTrap
         {
             if (mode == Mode.Pvp && state > State.Shop) StopNet();     // leaving a real match
             EndMatch();
-            state = State.Menu;
+            state = profile.Vocation < 0 ? State.Choose : State.Menu;
             arena.SetRing(Duel.StartRadius);
         }
 
@@ -110,6 +119,7 @@ namespace RuneTrap
         void StartMission(int index)
         {
             StopNet();
+            if (!profile.Open(index)) return;
             mode = Mode.Mission;
             missionIndex = index;
             BeginMonster(Missions.All[index], -1);
@@ -141,7 +151,7 @@ namespace RuneTrap
         void Begin(Duel d, Bot b, FighterView enemy, string name)
         {
             EndMatch();
-            PlayerPrefs.SetInt("class", (int)pick);
+            if (profile.Vocation != (int)pick) { ToMenu(); return; }
             duel = d;
             bot = b;
             title = name;
@@ -210,6 +220,7 @@ namespace RuneTrap
         // Android closes connections of apps in the background, so leave cleanly.
         void OnApplicationPause(bool paused)
         {
+            if (paused) input.Reset();
             if (!paused || net == null) return;
             StopNet();
             if (mode == Mode.Pvp && (state == State.Countdown || state == State.Fight)) Lost();
@@ -241,7 +252,7 @@ namespace RuneTrap
             else if (mode == Mode.Mission)
             {
                 xp = won ? Missions.All[missionIndex].Xp : 12 + 2 * missionIndex;
-                gold = profile.FinishMission(missionIndex, won);
+                gold = profile.FinishMission(missionIndex, won, (duel.Time <= 45 ? 2 : 0) | (me.Hp >= 0.5f * me.MaxHp ? 4 : 0));
             }
             else
             {
@@ -261,13 +272,14 @@ namespace RuneTrap
             Save();
 
             details = mode == Mode.Hunt && !won ? "Bosses beaten: " + kills + "\nTotal gold: " + huntGold : "+" + gold + " gold    +" + xp + " XP";
+            if (mode == Mode.Mission && won) details += "\nMastery  " + Profile.Count(profile.Stars[missionIndex]) + " / 3";
             if (profile.TrophyCount > trophies) details += "\nBoss trophy! +3% damage and health in missions";
             if (levels > 0) details += "\nLevel up! You are now level " + p.Level;
             if (p.WeaponSkill > weapon) details += "\nWeapon skill rose to " + p.WeaponSkill;
             if (p.MagicSkill > magic) details += "\nMagic skill rose to " + p.MagicSkill;
 
             good = won;
-            again = mode == Mode.Hunt ? "Hunt again" : mode == Mode.Mission && won && missionIndex < 11 ? "Next mission" : mode == Mode.Pvp ? "New opponent" : "Fight again";
+            again = mode == Mode.Hunt ? "Hunt again" : mode == Mode.Mission && won && missionIndex < 23 ? "Next mission" : mode == Mode.Pvp ? "New opponent" : "Fight again";
             title = mode == Mode.Hunt ? "HUNT OVER" : won ? "VICTORY" : duel.Winner == 1 ? "DEFEAT" : "DRAW";
             sounds.Play(won ? sounds.Win : sounds.Lose);
             if (duel.Winner >= 0) views[duel.Winner].Cheer();
@@ -280,7 +292,7 @@ namespace RuneTrap
             if (mode == Mode.Train) StartTraining();
             else if (mode == Mode.Hunt) StartHunt();
             else if (mode == Mode.Pvp) { EndMatch(); hud.ResetPvp(); state = State.Pvp; }
-            else StartMission(good && missionIndex < 11 ? missionIndex + 1 : missionIndex);
+            else StartMission(good && missionIndex < 23 ? profile.Next : missionIndex);
         }
 
         // ---------------- every frame ----------------
@@ -289,7 +301,7 @@ namespace RuneTrap
         {
             if (Input.GetKeyDown(KeyCode.Escape))      // also the Android back button
             {
-                if (state == State.Menu) Application.Quit(); else ToMenu();
+                if (state == State.Menu || state == State.Choose) Application.Quit(); else ToMenu();
                 return;
             }
             PollNet();
@@ -351,7 +363,7 @@ namespace RuneTrap
                 showcase = HeroView(pick);
             }
             showcase.Root.rotation = Quaternion.Euler(0, 180 + Mathf.Sin(Time.time * 0.7f) * 35, 0);
-            bool shop = state == State.Shop || state == State.Hero;      // hero stands on the left
+            bool shop = state == State.Menu || state == State.Choose || state == State.Shop || state == State.Hero;      // hero stands on the left
             cam.transform.position = shop ? new Vector3(1.9f, 1.3f, -5.4f) : new Vector3(0, 1.7f, -7.2f);
             cam.transform.rotation = Quaternion.Euler(shop ? 4 : 14, 0, 0);
         }
@@ -424,10 +436,16 @@ namespace RuneTrap
             int n;
             switch (state)
             {
+                case State.Choose:
+                    if (hud.Choose(ref pick,profile) && profile.Choose(pick)) {
+                        Save();
+                        ToMenu();
+                    }
+                    break;
                 case State.Menu:
-                    switch (hud.Menu(ref pick, profile))
+                    switch (hud.Menu(pick, profile))
                     {
-                        case Hud.Tap.Missions: Open(State.Missions); break;
+                        case Hud.Tap.Missions: hud.MapAt(profile.Next); Open(State.Missions); break;
                         case Hud.Tap.Train: Open(State.Train); break;
                         case Hud.Tap.Hero: Open(State.Hero); break;
                         case Hud.Tap.Pvp: hud.ResetPvp(); pvpError = ""; Open(State.Pvp); break;

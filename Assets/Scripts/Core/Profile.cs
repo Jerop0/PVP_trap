@@ -51,6 +51,31 @@ namespace RuneTrap.Core
     public class Profile
     {
         public readonly Progress[] Heroes = { new Progress(), new Progress(), new Progress(), new Progress() };
+        public int Vocation { get; private set; } = -1;
+        public int BuildMask;
+        public readonly int[] Stars = new int[24];
+        public bool Choose(ClassId id) {
+            if (Vocation != -1 || (uint)id >= 4) return false;
+            Vocation = (int)id;
+            return true;
+        }
+        public bool Open(int n) {
+            if (n < 0 || n >= Stars.Length) return false;
+            if (Stars[n] != 0 || n == 0) return true;
+            int slot = n % 6;
+            return Stars[n - (slot == 3 || slot == 5 ? 2 : 1)] != 0;
+        }
+        public int Next {
+            get {
+                for (int n = 0; n < Stars.Length; n++)
+                    if (n%6 != 2 && n%6 != 4 && Stars[n] == 0 && Open(n)) return n;
+                return 23;
+            }
+        }
+        public int StarCount {
+            get { int sum = 0; foreach (int v in Stars) sum += Count(v); return sum; }
+        }
+        public static int Count(int v) { return (v&1) + ((v>>1)&1) + ((v>>2)&1); }
         public int Gold, MissionsDone, Trophies, HuntBest, PvpWins, PvpLosses;
         readonly int[,] owned = new int[4, 3];      // bit list per class and shop row; bit 0 is free
         readonly int[,] worn = new int[4, 3];
@@ -66,6 +91,7 @@ namespace RuneTrap.Core
         // Wears the item if owned, otherwise buys it when there is enough gold.
         public bool BuyOrWear(ClassId c, ShopKind k, int i)
         {
+            if ((int)c != Vocation) return false;
             if (!Owns(c, k, i))
             {
                 int price = Price(c, k, i);
@@ -88,20 +114,35 @@ namespace RuneTrap.Core
         }
 
         // Records a mission result and returns the gold earned.
-        public int FinishMission(int index, bool won)
+        public int FinishMission(int index, bool won, int objectives)
         {
             Mission m = Missions.All[index];
-            bool first = index >= MissionsDone;
+            if (!Open(index)) return 0;
+            bool first = Stars[index] == 0;
+            int before = StarCount;
+            if (won) Stars[index] |= 1 | (objectives & 6);
             int gold = won ? (first ? m.Gold : m.Gold / 2) : 8;
+            gold += 100 * (StarCount / 12 - before / 12);
             Gold += gold;
-            if (won && first) MissionsDone = index + 1;
             if (won && m.Boss >= 0) Trophies |= 1 << m.Boss;
             return gold;
         }
 
         public void Load(Func<string, int, int> get)
         {
+            int id = get("rt.hero", -1);
+            Vocation = id >= 0 && id < 4 ? id : -1;
+            BuildMask = get("rt.skills", 0) & 7;
             Gold = get("gold", 0); MissionsDone = get("missions", 0); Trophies = get("trophies", 0); HuntBest = get("hunt", 0);
+            if (get("rt.map", 0) == 0) {
+                for (int i = 0; i < Math.Min(12, MissionsDone); i++)
+                {
+                    int n = (i/3)*6;
+                    Stars[n] = 1;
+                    if (i%3 >= 1) Stars[n+1] = Stars[n+3] = 1;
+                    if (i%3 == 2) Stars[n+5] = 1;
+                }
+            } else for (int n = 0; n < Stars.Length; n++) Stars[n] = get("rt.star."+n,0)&7;
             PvpWins = get("pvpw", 0); PvpLosses = get("pvpl", 0);
             for (int c = 0; c < 4; c++)
             {
@@ -116,6 +157,8 @@ namespace RuneTrap.Core
 
         public void Save(Action<string, int> set)
         {
+            for (int n = 0; n < Stars.Length; n++) set("rt.star."+n, Stars[n]);
+            set("rt.map",1); set("rt.hero",Vocation); set("rt.skills",BuildMask);
             set("gold", Gold); set("missions", MissionsDone); set("trophies", Trophies); set("hunt", HuntBest);
             set("pvpw", PvpWins); set("pvpl", PvpLosses);
             for (int c = 0; c < 4; c++)

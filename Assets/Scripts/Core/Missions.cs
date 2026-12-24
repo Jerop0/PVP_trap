@@ -48,7 +48,7 @@ namespace RuneTrap.Core
 
     public class Mission
     {
-        public string Name;
+        public string Name, Story;
         public ClassInfo Enemy;
         public int Level, Gold, Xp;
         public Power Power;
@@ -64,25 +64,48 @@ namespace RuneTrap.Core
 
         static Mission[] Build()
         {
-            var foes = new[]
+            ClassInfo b = Monsters.Bonewalker, s = Monsters.Stalker, m = Monsters.BoneMage;
+            var foes = new[] { b,b,s,s,m,b, m,s,b,b,m,m, s,b,m,m,s,s, b,m,s,s,b,b };
+            string[] names = {
+                "First Footsteps","Light the Ward","Lost Courier","The Silent Road","Grave Goods","Gravelord",
+                "Coal Bridge","Falling Ash","Save the Forge","Furnace Runes","Last Water Cart","Ash Sorcerer",
+                "White Road","Under the Ice","Missing Scout","Mirror Crossing","Unbroken Ice","Frost Stalker",
+                "Withered Fields","Black Orchard","Medicine Run","The Living Roots","Last Lantern","Rot King" };
+            string[] scenes = {
+                "Four dead cities rang at dawn. Stop the first soldier before it reaches the capital.",
+                "The bell keeper left a ward here. Draw the enemy onto it, then sidestep.",
+                "Recover the courier's satchel from a grave robber.",
+                "Clear a path for the refugees. Watch the ground for snares.",
+                "The crypt mage carries Mara's hammer. Take it back.",
+                "Break the siege of the capital gate. Evade the great hammer.",
+                "A column of ash rises beyond the river. Cross before the bridge falls.",
+                "Outrun the ambush in the burning market.",
+                "Drive the dead out of the last working forge.",
+                "Trap the invader on the forge rune to relight the fires.",
+                "Protect the last water supply from the Bone Mage.",
+                "Survive the rain of fire. The broken seal was forged from inside the city.",
+                "Follow Mara's tracks through the white pass.",
+                "Something moves beneath the frozen lake. Avoid its charge.",
+                "Find the scout stranded at the watchtower.",
+                "Cross the ice as the mage fractures the river.",
+                "The scout saw Mara enter the breach willingly. Follow her.",
+                "Dodge the ice hunter's ambush to recover the third seal.",
+                "The dead march through the grain fields. Hold the road.",
+                "Cut through the orchard before the roots take hold.",
+                "Recover medicine for the wounded bell keepers.",
+                "The roots feed the throne. Use the ward to burn them away.",
+                "Light the last lantern. Mara is keeping the fifth bell silent alone.",
+                "Claim the final seal. Then descend beneath the capital." };
+            var all = new Mission[24];
+            for (int i = 0; i < all.Length; i++)
             {
-                Monsters.Bonewalker, Monsters.Stalker,
-                Monsters.BoneMage, Monsters.Bonewalker,
-                Monsters.Stalker, Monsters.BoneMage,
-                Monsters.Bonewalker, Monsters.Stalker,
-            };
-            var all = new Mission[12];
-            for (int i = 0; i < 12; i++)
-            {
-                int chapter = i / 3;
-                bool boss = i % 3 == 2;
-                ClassInfo enemy = boss ? Monsters.Bosses[chapter] : foes[chapter * 2 + i % 3];
-                all[i] = new Mission
-                {
-                    Name = enemy.Name, Enemy = enemy, Boss = boss ? chapter : -1,
-                    Level = 1 + i, BotSkill = 0.25f + 0.05f * i,
-                    Power = new Power(1 + 0.04f * i, 0.8f + 0.035f * i),
-                    Gold = (40 + 12 * i) * (boss ? 2 : 1), Xp = 45 + 14 * i + (boss ? 40 : 0),
+                int chapter = i / 6, level = 1 + chapter * 3 + (i % 6) / 2;
+                bool boss = i % 6 == 5;
+                all[i] = new Mission {
+                    Name = names[i], Story = scenes[i], Enemy = boss ? Monsters.Bosses[chapter] : foes[i],
+                    Boss = boss ? chapter : -1, Level = level, BotSkill = 0.21f + 0.05f * level,
+                    Power = new Power(0.96f + 0.04f * level, 0.77f + 0.035f * level),
+                    Gold = (28 + 12 * level) * (boss ? 2 : 1), Xp = 31 + 14 * level + (boss ? 40 : 0)
                 };
             }
             return all;

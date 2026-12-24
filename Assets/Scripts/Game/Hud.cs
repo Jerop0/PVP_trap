@@ -10,7 +10,7 @@ namespace RuneTrap
         Texture2D circle, ring;
         GUIStyle text, button;
 
-        static readonly Color Panel = new Color(0.07f, 0.08f, 0.13f, 0.86f);
+        static readonly Color Panel = new Color(0.04f, 0.065f, 0.125f, 0.95f);
         static readonly Color Gold = new Color(1f, 0.82f, 0.4f);
         static readonly Color Dim = new Color(0.72f, 0.76f, 0.85f);
 
@@ -60,7 +60,11 @@ namespace RuneTrap
 
         bool Button(Rect r, string s, int size, Color back, Color front)
         {
-            GUI.color = back;
+            bool down = r.Contains(Event.current.mousePosition) && GUIUtility.hotControl != 0;
+            Box(new Rect(r.x+2,r.y+4,r.width,r.height), new Color(0,0,0,.37f));
+            Box(r, down ? Gold : Color.Lerp(back, Color.white, .22f));
+            Box(new Rect(r.x+2,r.y+2,r.width-4,r.height-4),down ? back*.82f : back);
+            GUI.color = Color.clear;
             bool hit = GUI.Button(r, GUIContent.none, button);
             GUI.color = Color.white;
             Label(r, s, size, front, TextAnchor.MiddleCenter, true);
@@ -72,38 +76,49 @@ namespace RuneTrap
         public enum Tap { None, Missions, Hunt, Pvp, Train, Shop, Hero }
         public string EnemyTag = "Bot ";      // text before the enemy's class in a fight
 
-        public Tap Menu(ref ClassId pick, Profile all)
+        static readonly Color Slate = new Color(.115f,.19f,.295f);
+        static readonly Color Jade = new Color(.37f,.9f,.77f);
+        bool confirming;
+        public bool Choose(ref ClassId pick,Profile p)
         {
-            Label(new Rect(Screen.safeArea.xMin / unit + 26, 14, 400, 56), "RUNE TRAP", 44, Gold, TextAnchor.MiddleLeft, true);
-            Purse(all);
-
-            float w = 236, gap = 14, x = (width - (w * 4 + gap * 3)) / 2, y = 416 + low;
-            for (int i = 0; i < 4; i++)
-            {
-                ClassInfo c = Classes.All[i];
-                Progress p = all.Heroes[i];
-                var r = new Rect(x + i * (w + gap), y, w, 190);
-                bool on = (int)pick == i;
-                if (Card(r, on)) pick = c.Id;
-                Label(new Rect(r.x, r.y + 8, w, 30), c.Name, 24, on ? Gold : Color.white, TextAnchor.MiddleCenter, true);
-                Label(new Rect(r.x, r.y + 38, w, 24), c.Role, 16, Dim);
-                Label(new Rect(r.x + 14, r.y + 68, w - 28, 22), "Level " + p.Level, 18, Color.white, TextAnchor.MiddleLeft, true);
-                Label(new Rect(r.x + 14, r.y + 68, w - 28, 22), "HP " + (c.Hp + c.HpPerLevel * (p.Level - 1)).ToString("0") + "   MP " + (c.Mana + c.ManaPerLevel * (p.Level - 1)).ToString("0"), 16, Dim, TextAnchor.MiddleRight);
-                Box(new Rect(r.x + 14, r.y + 95, w - 28, 6), new Color(1, 1, 1, 0.15f));
-                Box(new Rect(r.x + 14, r.y + 95, (w - 28) * Mathf.Clamp01((float)p.Xp / p.XpForNext), 6), Gold);
-                Label(new Rect(r.x + 14, r.y + 106, w - 28, 22), "Weapon skill " + p.WeaponSkill + "    Magic " + p.MagicSkill, 16, Dim, TextAnchor.MiddleLeft);
-                Label(new Rect(r.x + 14, r.y + 130, w - 28, 50), c.Abilities[0].Name + ", " + c.Abilities[1].Name + ", " + c.Abilities[2].Name, 17, Color.white, TextAnchor.UpperLeft);
+            float x = width/2 - 55;
+            Box(new Rect(x,44,560,630),Panel);
+            Label(new Rect(x,67,560,45), "CHOOSE YOUR VOCATION",30,Gold,TextAnchor.MiddleCenter,true);
+            for(int i=0;i<4;i++) {
+                var c = Classes.All[i];
+                Rect row = new Rect(x+26,134+i*82,508,70);
+                if(Card(row,i==(int)pick)) { pick=c.Id; confirming=false; }
+                Label(new Rect(row.x+18,row.y,220,70),c.Name,23,i==(int)pick ? Gold : Color.white,TextAnchor.MiddleLeft,true);
+                Label(new Rect(row.x+208,row.y,278,70),c.Role+"\nLevel "+p.Heroes[i].Level,18,Dim,TextAnchor.MiddleRight);
             }
-
-            y = 628 + low;
-            float full = w * 4 + gap * 3, big = 232, small = (full - big - 50) / 5;
-            if (Button(new Rect(x, y, big, 66), "PVP 1v1", 30, FightRed, Color.white)) return Tap.Pvp;
-            x += big + 10;
-            if (Button(new Rect(x, y, small, 66), "MISSIONS", 20, new Color(0.75f, 0.42f, 0.15f), Color.white)) return Tap.Missions;
-            if (Button(new Rect(x + (small + 10), y, small, 66), "BOSS\nHUNT", 20, new Color(0.5f, 0.25f, 0.65f), Color.white)) return Tap.Hunt;
-            if (Button(new Rect(x + (small + 10) * 2, y, small, 66), "TRAIN\nWITH BOT", 20, new Color(0.2f, 0.4f, 0.65f), Color.white)) return Tap.Train;
-            if (Button(new Rect(x + (small + 10) * 3, y, small, 66), "HERO\n& SKILLS", 20, new Color(0.16f, 0.5f, 0.42f), Color.white)) return Tap.Hero;
-            if (Button(new Rect(x + (small + 10) * 4, y, small, 66), "SHOP", 20, Gold, Color.black)) return Tap.Shop;
+            var kit = Classes.Get(pick).Abilities;
+            Label(new Rect(x+20,465,520,42),kit[0].Name+"   /   "+kit[1].Name+"   /   "+kit[2].Name,20,Jade);
+            Label(new Rect(x+20,505,520,56),confirming ? "Keep "+pick+" permanently? Other heroes stay archived." : "One permanent hero. Tap a vocation to preview.",18,Dim);
+            if(Button(new Rect(x+26,580,confirming?340:508,64),confirming?"Confirm "+pick:"Choose "+pick,23,Gold,Color.black)) {
+                if(confirming) return true;
+                confirming=true;
+            }
+            if(confirming && Button(new Rect(x+380,580,154,64),"Cancel",20,Slate,Color.white)) confirming=false;
+            return false;
+        }
+        public Tap Menu(ClassId pick, Profile all)
+        {
+            float x = width/2 - 40;
+            Progress p = all.Heroes[(int)pick];
+            int n = all.Next;
+            Box(new Rect(x,66,534,588),Panel);
+            Box(new Rect(x,66,534,4),Gold);
+            Label(new Rect(x+25,86,320,48),"RUNE TRAP",34,Gold,TextAnchor.MiddleLeft,true);
+            Label(new Rect(x+312,86,194,48),all.Gold+" gold",22,Gold,TextAnchor.MiddleRight,true);
+            Label(new Rect(x+25,144,484,33),pick+"   /   Level "+p.Level+"     -     "+all.StarCount+" / 72 stars",22,Color.white,TextAnchor.MiddleLeft,true);
+            Bar(new Rect(x+25,187,484,8),p.Xp/(float)p.XpForNext,Jade,false);
+            Label(new Rect(x+25,220,484,34),"THE FIFTH BELL    /    "+Missions.Chapters[n/6].ToUpperInvariant(),19,Jade,TextAnchor.MiddleLeft,true);
+            Label(new Rect(x+25,257,484,65),Missions.All[n].Story,20,Dim,TextAnchor.MiddleLeft);
+            if(Button(new Rect(x+25,342,484,72),"Campaign   /   "+Missions.All[n].Name,22,Gold,Color.black)) return Tap.Missions;
+            string[] labels={"PvP Arena","Boss Hunt","Training","Hero & Skills","Shop"};
+            Tap[] actions={Tap.Pvp,Tap.Hunt,Tap.Train,Tap.Hero,Tap.Shop};
+            for(int i=0;i<labels.Length;i++)
+                if(Button(new Rect(x+25+(i%2)*248,434+(i/2)*69,236,57),labels[i],20,Slate,Color.white)) return actions[i];
             return Tap.None;
         }
 
@@ -268,32 +283,40 @@ namespace RuneTrap
         }
 
         // Returns the mission number, -1 for nothing, -2 for back.
+        int selected;
+        public void MapAt(int n) { selected=n; }
         public int MissionList(Profile p)
         {
-            Box(new Rect(0, 0, width, 720 + low), new Color(0.03f, 0.04f, 0.08f, 0.8f));
-            Label(new Rect(0, 18, width, 50), "MISSIONS", 38, Gold, TextAnchor.MiddleCenter, true);
-            Purse(p);
-            float w = 236, gap = 14, x = (width - (w * 4 + gap * 3)) / 2;
-            for (int c = 0; c < 4; c++)
-            {
-                Label(new Rect(x + c * (w + gap), 100, w, 30), Missions.Chapters[c], 22, Color.white, TextAnchor.MiddleCenter, true);
-                for (int i = 0; i < 3; i++)
-                {
-                    int n = c * 3 + i;
-                    Mission m = Missions.All[n];
-                    bool open = n <= p.MissionsDone, done = n < p.MissionsDone, boss = m.Boss >= 0;
-                    var r = new Rect(x + c * (w + gap), 140 + i * 180, w, 164);
-                    bool hit = Card(r, n == p.MissionsDone);
-                    float a = open ? 1 : 0.35f;
-                    Label(new Rect(r.x, r.y + 12, w, 24), boss ? "BOSS" : "Mission " + (n + 1), 17, boss ? new Color(1f, 0.45f, 0.4f, a) : new Color(Dim.r, Dim.g, Dim.b, a), TextAnchor.MiddleCenter, true);
-                    Label(new Rect(r.x, r.y + 38, w, 34), m.Name, 25, new Color(1, 1, 1, a), TextAnchor.MiddleCenter, true);
-                    Label(new Rect(r.x, r.y + 76, w, 24), "Enemy level " + m.Level, 17, new Color(Dim.r, Dim.g, Dim.b, a));
-                    string state = !open ? "Locked" : done ? "Done. Replay: " + m.Gold / 2 + " gold" : m.Gold + " gold" + (boss ? " + trophy" : "");
-                    Label(new Rect(r.x, r.y + 118, w, 26), state, 18, done ? new Color(0.45f, 0.9f, 0.5f) : new Color(Gold.r, Gold.g, Gold.b, a), TextAnchor.MiddleCenter, true);
-                    if (hit && open) return n;
-                }
+            Box(new Rect(0,0,width,720+low),Panel);
+            if(Back()) return -2;
+            Label(new Rect(0,15,width,55),"THE FIFTH BELL     /     "+p.StarCount+" of 72 stars",27,Gold,TextAnchor.MiddleCenter,true);
+            float x = width/2-495;
+            for(int i=0;i<4;i++)
+                if(Button(new Rect(x+i*250,92,238,62),Missions.Chapters[i],20,i==selected/6?Gold:Slate,i==selected/6?Color.black:Color.white)) selected=i*6;
+            int chapter = selected/6;
+            for(int i=0;i<6;i++){
+                int n = chapter*6+i;
+                Rect row = new Rect(x,186+i*81,460,67);
+                if(Card(row,n==selected)) selected=n;
+                Label(new Rect(x+16,row.y,300,67),(i==2||i==4?"Side  /  ":"") + Missions.All[n].Name,20,p.Open(n)?Color.white:Dim,TextAnchor.MiddleLeft,true);
+                Label(new Rect(x+313,row.y,130,67),p.Open(n)?(p.Stars[n]==0?"Open":Profile.Count(p.Stars[n])+" / 3"):"Locked",18,p.Stars[n]>0?Jade:Gold,TextAnchor.MiddleRight);
             }
-            return Back() ? -2 : -1;
+            var m=Missions.All[selected];
+            x+=495;
+            Box(new Rect(x,186,493,472),Slate);
+            Label(new Rect(x+24,206,445,44),m.Name,29,Gold,TextAnchor.MiddleLeft,true);
+            Label(new Rect(x+24,255,445,80),m.Story,21,Color.white,TextAnchor.UpperLeft);
+            Label(new Rect(x+24,344,445,46),m.Enemy.Name+"   /   Level "+m.Level+"   /   "+(p.Stars[selected]>0?m.Gold/2:m.Gold)+" gold",19,Jade,TextAnchor.MiddleLeft,true);
+            string[] goals={"Win the encounter","Win within 45 seconds","Finish with at least half health"};
+            for(int i=0;i<3;i++) {
+                bool done=(p.Stars[selected]&(1<<i))!=0;
+                Label(new Rect(x+24,398+i*39,445,36),(done?"Done   ":"-   ")+goals[i],19,done?Jade:Dim,TextAnchor.MiddleLeft);
+            }
+            Label(new Rect(x+24,520,445,40),"100 bonus gold every 12 stars",17,Gold);
+            if(p.Open(selected)){
+                if(Button(new Rect(x+24,568,445,66),"Enter battle",23,Gold,Color.black)) return selected;
+            } else Label(new Rect(x,560,493,75),"Clear the previous main mission",20,Dim);
+            return -1;
         }
 
         // Returns 1 when something was bought or put on, 2 when there is not enough gold, -2 for back.
