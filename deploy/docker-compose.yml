@@ -1,0 +1,69 @@
+# Runs prebuilt images only. Copy this folder to the server, fill in .env, then: ./deploy.sh <version>
+name: runetrap
+x-log: &log
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: runetrap
+      POSTGRES_DB: runetrap
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes: ["data:/var/lib/postgresql/data"]
+    networks: [inside]            # no port is published: only the api can reach it
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U runetrap"], interval: 5s, timeout: 3s, retries: 20 }
+    logging: *log
+
+  api:
+    image: ghcr.io/jerop0/runetrap-api:${VERSION:?set VERSION}
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      RUNETRAP_DATABASE: Host=db;Username=runetrap;Password=${DB_PASSWORD};Database=runetrap;Maximum Pool Size=40
+      RUNETRAP_ADMIN_USER: ${ADMIN_USER:-}
+      RUNETRAP_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      RUNETRAP_GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
+      RUNETRAP_GOOGLE_PLAY_PACKAGE: ${GOOGLE_PLAY_PACKAGE:-}
+      RUNETRAP_GOOGLE_PLAY_SERVICE_ACCOUNT_FILE: /run/secrets/play.json
+    volumes: ["./secrets:/run/secrets:ro"]
+    networks: [inside, outside]
+    ports: ["127.0.0.1:${API_PORT:-18190}:8080"]        # the reverse proxy of this machine forwards to it
+    logging: *log
+
+  backup:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment: { PGPASSWORD: "${DB_PASSWORD}" }
+    volumes: ["./backups:/backups"]
+    networks: [inside]
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        while true; do
+          f=/backups/runetrap-$$(date -u +%Y%m%d-%H%M).dump
+          pg_dump -h db -U runetrap -Fc runetrap > $$f.part && mv $$f.part $$f
+          find /backups -name 'runetrap-*.dump' -mtime +14 -delete
+          sleep 86400
+        done
+    logging: *log
+
+  relay:                          # optional: casual pairing without accounts. Start with: docker compose --profile relay up -d
+    profiles: [relay]
+    image: node:22-bookworm-slim
+    restart: unless-stopped
+    command: ["node", "/relay.js"]
+    user: node
+    volumes: ["../server/relay.js:/relay.js:ro"]
+    ports: ["${RELAY_PORT:-7777}:7777"]
+    networks: [outside]
+    logging: *log
+
+networks:
+  inside: { internal: true }
+  outside: {}
+volumes:
+  data: {}

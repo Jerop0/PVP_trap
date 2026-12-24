@@ -1,40 +1,44 @@
 # Rune Trap
 
-A small 3D arena game. Free walking, four classes, three spells each, 1v1 PvP, missions, bosses and a shop.
+A 3D fantasy action game for Android: four vocations, a 30-mission story, five bosses, boss hunts and 1v1 duels.
 "Rune Trap" is a working title. Check that a name is free before you publish.
 
-## Game modes
+- **What works and what does not yet:** [PROJECT_STATUS.md](PROJECT_STATUS.md) and [TASKS.md](TASKS.md)
+- **Running the online server:** [deploy/README.md](deploy/README.md)
+- **Google sign-in and purchases:** [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md)
 
-- **PvP 1v1**: a real opponent, on the same Wi-Fi or online. Everybody fights at level 10 without gear power.
-- **Missions**: 12 missions in 4 chapters. Every third one is a boss. The first win pays full gold, a replay pays half.
-- **Boss hunt**: a random boss appears. Beat it and another, stronger one respawns. You get half your health back between bosses.
-- **Train with bot**: an equal duel with gear switched off. You can also train while waiting for a PvP player.
-- **Hero & skills**: level, stats, skill training and what each spell does.
-- **Shop**: weapons and armour give power in missions and boss hunt. Outfits only change the look.
-- **Boss trophies**: the first win over each boss gives +3% damage and health in missions, for every class.
+## Playing
 
-Where to change things:
-- Monsters, bosses, missions and rewards: `Assets/Scripts/Core/Missions.cs`
-- Shop items and prices: `Assets/Scripts/Core/Profile.cs`
+- **World:** 30 missions in five lands, with twelve kinds of goals and three stars each. Beating a boss saves its land.
+- **Arena:** ranked and casual duels (need the server), duels on the same Wi-Fi, boss hunt and training. Duels are always at level 10 without gear.
+- **Hero:** six skills and an ultimate, of which you carry three plus the ultimate; one passive, talents, seven equipment slots, looks.
+- **Season:** 28 days, twelve trials, a shared invasion meter and a reward track (need the server).
 
-Gold is only earned by playing. There are no real-money purchases in the code yet.
-Gold is saved on the phone, so a cheater can change it. Before you sell anything or add rankings, keep gold and items on a server.
+A hero keeps its vocation for good. The rule is checked by the game, the server and the database.
+Paid items are looks only. All strength is earned by playing.
 
-## The classes
+## Where to change things
 
-| Class | Style | Spells | Usually strong against |
-|---|---|---|---|
-| Guardian | Tough melee | Charge, Whirl, Shield Up | Flamecaller |
-| Hunter | Fast ranged | Triple Shot, Roll, Snare | Guardian |
-| Flamecaller | Fragile, big damage | Fireball, Meteor, Rune Wall | Shaman, unless it is played well |
-| Shaman | Heals and controls | Heal, Frost Bolt, Gust | Guardian, when played well |
+| What | File |
+|---|---|
+| Classes, spells, talents | `Assets/Scripts/Core/ClassData.cs` |
+| Monsters and boss patterns | `Assets/Scripts/Core/Monsters.cs` |
+| Missions, goals, rewards | `Assets/Scripts/Core/Missions.cs` |
+| Battlefields | `Assets/Scripts/Core/Arenas.cs` |
+| Equipment, looks, prices | `Assets/Scripts/Core/Items.cs` |
+| Season, trials, ranking formulas, pass | `Assets/Scripts/Core/Season.cs` |
+| Story | `Assets/Scripts/Core/Story.cs` |
 
-- You walk freely. Your weapon attacks by itself when the enemy is in range and in sight.
-- Shots fly in a straight line, so you can dodge them or hide behind pillars.
-- Each class gains different health and mana per level.
-- Weapon and magic skill rise by using them.
+`Assets/Scripts/Core` does not use Unity. The phone, the tests and the server all compile the same files, so a change counts everywhere.
+Raise `NetConfig.Version` in `Net.cs` when you change rules, so old and new apps do not meet in a duel.
 
-All these numbers are in `Assets/Scripts/Core/ClassData.cs`.
+## How it is built
+
+- `Assets/Scripts/Game`: what you see and touch. Scenery, effects, icons and sounds are made by code.
+- `server/Api`: the online server (ASP.NET Core, PostgreSQL), with a dashboard at `/admin`.
+- `server/relay.js`: an optional small relay for casual pairing. Ranked duels never use it.
+- `.github/workflows/backend.yml`: tests the rules and the server, checks the migrations, builds the server image.
+- `.github/workflows/build.yml`: builds the app, then opens every screen in the real game and takes screenshots.
 
 ## Option A: Unity on your computer
 
@@ -44,7 +48,7 @@ All these numbers are in `Assets/Scripts/Core/ClassData.cs`.
 4. Open the project, wait for the import, open `Assets/Main` and press **Play**.
 5. For a phone build, use the menu **Rune Trap > Build Android APK**. Switch the platform to Android first in **File > Build Profiles**.
 
-Keys in the editor: WASD to walk, 1 2 3 for spells.
+Keys in the editor: WASD to walk, 1 2 3 for spells, 4 for the ultimate, space to dodge. Hold a key and move the mouse to aim.
 
 ## Option B: build on GitHub
 
@@ -74,25 +78,17 @@ Never put the licence file, passwords or a keystore in the repository itself. Us
    `keytool -genkeypair -v -keystore upload.keystore -alias upload -keyalg RSA -keysize 2048 -validity 10000`
 3. Add these secrets: `ANDROID_KEYSTORE_BASE64` (the keystore file as base64 text), `ANDROID_KEYSTORE_PASS`, `ANDROID_KEYALIAS_NAME`, `ANDROID_KEYALIAS_PASS`.
 4. In **Actions > Build Android > Run workflow**, choose **aab**. Upload that file in Play Console.
-5. You also need an app icon, screenshots and a privacy policy page. This version collects no data and has no ads.
+5. You also need an app icon, screenshots and a privacy policy page. With the server switched on, the app stores a random account number, hero name, progress and results. It has no ads.
 
-## PvP
+## Duels on the same Wi-Fi
 
-**Same Wi-Fi (works right away):** one player taps **PVP 1v1 > Host on Wi-Fi** and reads the code out loud. The other taps **Join on Wi-Fi** and types it.
+One player opens **Arena > Same Wi-Fi > Open a room** and reads the number out loud. The other types it.
 Both phones need the same app version. Some public or guest Wi-Fi networks block phones from seeing each other.
-
-**Online (needs a small server):** any cheap VPS with Node.js works. The server only pairs players and passes messages on.
-1. Copy `server/relay.js` to the VPS and start it with `node relay.js`. Use pm2 or systemd so it keeps running.
-2. Open TCP port 7777 in the firewall.
-3. In `Assets/Scripts/Core/Net.cs`, set `Server` to the VPS address and build again. **PLAY ONLINE** turns on by itself.
-
-How it works: one of the two phones runs the fight and the other sends its buttons. That is quick and cheap, but a player with a hacked app could cheat.
-Before you add rankings or real-money prizes of any kind, run the fight on the server instead. The rules in `Assets/Scripts/Core` do not use Unity, so they can move there.
-Messages are not encrypted. They hold only moves, class and looks, no personal data.
+One of the two phones runs the fight, so this mode is for fun only and never changes a rating.
 
 ## Changing the art
 
 Models are in `Assets/Resources/Models`. Each class loads `<ClassName>.fbx` and `<ClassName>_tex.png`. Monsters use the `Skeleton_` files.
-If a model is missing, the game shows a simple capsule, so it still runs.
+If a model is missing, the game shows a simple capsule, so it still runs. Props and scenery are in `Assets/Scripts/Game/MeshBuilder.cs`, icons and textures in `Art.cs`.
 
 Credits are in `CREDITS.md`.

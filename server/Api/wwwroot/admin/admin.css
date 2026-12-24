@@ -1,0 +1,31 @@
+:root { color-scheme: dark; --bg: #101827; --panel: #172338; --raised: #24354d; --gold: #f5c66a; --text: #f4f1e8; --dim: #b5c2d4; --bad: #ef625f; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+#login { max-width: 320px; margin: 15vh auto; display: grid; gap: 14px; }
+h1, h2, h3 { margin: 0; font-weight: 600; }
+label { display: grid; gap: 4px; color: var(--dim); }
+input, select, button { font: inherit; color: var(--text); background: var(--raised); border: 1px solid #3a4f6c; border-radius: 6px; padding: 8px 10px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--gold); }
+button.primary, #login button { background: var(--gold); color: #201500; border-color: var(--gold); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+#login-error { color: var(--bad); margin: 0; min-height: 1.5em; }
+#app:not([hidden]) { display: grid; grid-template-columns: 190px 1fr; min-height: 100vh; }
+nav { background: var(--panel); padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; }
+nav button { text-align: left; background: none; border-color: transparent; color: var(--dim); }
+nav button[aria-current="page"] { background: var(--raised); color: var(--gold); }
+main { padding: 20px 24px; min-width: 0; }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+#filters { display: flex; flex-wrap: wrap; gap: 8px; }
+#message { min-height: 1.5em; margin: 0 0 8px; color: var(--gold); }
+.scroll { overflow-x: auto; margin-bottom: 24px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #22314a; vertical-align: top; }
+th { color: var(--dim); font-weight: 500; }
+td button { padding: 3px 8px; margin-right: 4px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 20px; }
+dt { color: var(--dim); } dd { margin: 0; }
+dialog { background: var(--panel); color: var(--text); border: 1px solid #3a4f6c; border-radius: 10px; width: min(420px, 92vw); }
+dialog form, #change-fields { display: grid; gap: 12px; }
+menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 0; }
+@media (max-width: 760px) { #app:not([hidden]) { grid-template-columns: 1fr; } nav { flex-direction: row; overflow-x: auto; } }

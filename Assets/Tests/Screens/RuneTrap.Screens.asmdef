@@ -1,0 +1,9 @@
+{
+    "name": "RuneTrap.Screens",
+    "references": ["RuneTrap.Core", "RuneTrap.Game", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "includePlatforms": [],
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll"],
+    "autoReferenced": false,
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

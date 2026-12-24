@@ -1,0 +1,7 @@
+{
+    "name": "RuneTrap.Core",
+    "rootNamespace": "RuneTrap.Core",
+    "references": [],
+    "autoReferenced": true,
+    "noEngineReferences": true
+}

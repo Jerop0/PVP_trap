@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rune Trap dashboard</title>
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<form id="login">
+  <h1>Rune Trap</h1>
+  <label>User name <input name="user" autocomplete="username" required></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+  <button>Sign in</button>
+  <p id="login-error" role="alert"></p>
+</form>
+<div id="app" hidden>
+  <nav id="tabs" aria-label="Sections"></nav>
+  <main><header><h2 id="title"></h2><div id="filters"></div></header><p id="message" role="status"></p><section id="content"></section></main>
+</div>
+<dialog id="change"><form method="dialog"><h3 id="change-title"></h3><div id="change-fields"></div>
+  <label>Reason <input id="change-reason" minlength="4" required></label>
+  <menu><button value="cancel" formnovalidate>Cancel</button><button value="ok" class="primary">Save change</button></menu></form></dialog>
+<script src="admin.js"></script>
+</body>
+</html>

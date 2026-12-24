@@ -1,0 +1,72 @@
+name: Rules and backend
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env: { POSTGRES_PASSWORD: ci-only, POSTGRES_DB: runetrap }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      RUNETRAP_DATABASE: Host=localhost;Username=postgres;Password=ci-only;Database=runetrap;Include Error Detail=true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: 10.0.x }
+      - name: Compile the shared game rules
+        run: dotnet build server/Core -c Release
+      - name: Compile the backend
+        run: dotnet build server/Api -c Release
+      - name: Compile the tests
+        run: dotnet build server/Tests -c Release
+      - name: Check the migrations on an empty database, twice
+        run: |
+          dotnet server/Api/bin/Release/net10.0/RuneTrap.Api.dll --migrate-only
+          dotnet server/Api/bin/Release/net10.0/RuneTrap.Api.dll --migrate-only
+      - name: Gameplay and backend tests
+        run: dotnet test server/Tests -c Release --no-build --logger "trx;LogFileName=tests.trx" --results-directory results
+      - name: Show results as annotations
+        if: always()
+        run: python3 .github/scripts/report_tests.py results/tests.trx
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: Test-Results, path: results, if-no-files-found: ignore }
+      - name: Package the backend
+        run: dotnet publish server/Api -c Release -o publish
+      - uses: actions/upload-artifact@v6
+        with: { name: RuneTrap-Backend, path: publish, if-no-files-found: error }
+      - uses: actions/upload-artifact@v6
+        with: { name: Database-Migrations, path: server/Api/Migrations, if-no-files-found: error }
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: { name: RuneTrap-Backend, path: server/Api/publish }
+      - name: Build and store the server image
+        env: { TOKEN: "${{ github.token }}" }
+        run: |
+          image="ghcr.io/$(echo '${{ github.repository_owner }}' | tr A-Z a-z)/runetrap-api:${{ github.sha }}"
+          echo "$TOKEN" | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
+          docker build -t "$image" server/Api
+          docker push "$image"
+          echo "::notice::Server image $image"

@@ -1,0 +1,6 @@
+{
+    "name": "RuneTrap.Game",
+    "rootNamespace": "RuneTrap",
+    "references": ["RuneTrap.Core", "UnityEngine.UI", "Unity.Purchasing", "Unity.Purchasing.Stores"],
+    "autoReferenced": true
+}

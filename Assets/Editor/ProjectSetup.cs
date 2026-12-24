@@ -45,8 +45,6 @@ public static class ProjectSetup
             if (importer != null && importer.materialImportMode != ModelImporterMaterialImportMode.None)
                 AssetDatabase.ImportAsset(model, ImportAssetOptions.ForceUpdate);
         }
-        MakeMaterial("Lit", "Standard");
-        MakeMaterial("Glow", "Sprites/Default");
         if (!File.Exists(ScenePath))
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -65,15 +63,26 @@ public static class ProjectSetup
         AssetDatabase.SaveAssets();
     }
 
-    static void MakeMaterial(string name, string shader)
+    // Where the online server is. Comes from GitHub repository variables, never from the source code. Empty = offline game.
+    static void WriteConfig()
     {
-        string path = "Assets/Resources/Materials/" + name + ".mat";
-        if (File.Exists(path)) return;
-        Directory.CreateDirectory("Assets/Resources/Materials");
-        AssetDatabase.Refresh();
-        var m = new Material(Shader.Find(shader));
-        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.05f);
-        AssetDatabase.CreateAsset(m, path);
+        string api = Arg("runetrapApi"), google = Arg("runetrapGoogleClient");
+        if (api == "" && google == "") return;
+        Directory.CreateDirectory("Assets/Resources/Config");
+        File.WriteAllText("Assets/Resources/Config/online.txt", api + "\n" + google + "\n");
+        AssetDatabase.ImportAsset("Assets/Resources/Config/online.txt", ImportAssetOptions.ForceUpdate);
+    }
+
+    // Keeps errors in a file, so GitHub can show them next to the build.
+    static void KeepLog()
+    {
+        Directory.CreateDirectory("build/Logs");
+        File.WriteAllText("build/Logs/unity-errors.txt", "");
+        Application.logMessageReceivedThreaded += (text, stack, type) =>
+        {
+            if (type != LogType.Error && type != LogType.Exception) return;
+            try { lock (ScenePath) File.AppendAllText("build/Logs/unity-errors.txt", text + "\n"); } catch (IOException) { }
+        };
     }
 
     [MenuItem("Rune Trap/Build Android APK")]
@@ -82,6 +91,8 @@ public static class ProjectSetup
     // GitHub calls this one.
     public static void BuildFromCommandLine()
     {
+        KeepLog();
+        WriteConfig();
         bool bundle = Arg("androidExportType") == "androidAppBundle";
         string path = Arg("customBuildPath");
         if (path == "") path = bundle ? "build/Android/RuneTrap.aab" : "build/Android/RuneTrap.apk";
@@ -112,9 +123,12 @@ public static class ProjectSetup
         PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
         PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;   // newest installed
-        PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+        PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
+        PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+        PlayerSettings.allowedAutorotateToLandscapeLeft = PlayerSettings.allowedAutorotateToLandscapeRight = true;
+        PlayerSettings.allowedAutorotateToPortrait = PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
         PlayerSettings.stripEngineCode = false;
-        PlayerSettings.Android.forceInternetPermission = true;      // PvP
+        PlayerSettings.Android.forceInternetPermission = true;      // duels and the game server
         EditorUserBuildSettings.buildAppBundle = bundle;
 
         BuildReport report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
@@ -135,3 +149,21 @@ public static class ProjectSetup
         return i >= 0 && i + 1 < a.Length && !a[i + 1].StartsWith("-") ? a[i + 1] : "";
     }
 }
+
+#if UNITY_ANDROID
+// Adds the libraries for "Sign in with Google" (Assets/Plugins/Android/GoogleLogin.java) to the generated Android project.
+public class AndroidLibraries : UnityEditor.Android.IPostGenerateGradleAndroidProject
+{
+    public int callbackOrder { get { return 10; } }
+
+    public void OnPostGenerateGradleAndroidProject(string path)
+    {
+        string gradle = Path.Combine(path, "build.gradle");
+        const string mark = "// Rune Trap libraries";
+        if (!File.ReadAllText(gradle).Contains(mark))
+            File.AppendAllText(gradle, "\n" + mark + "\ndependencies {\n    implementation 'androidx.credentials:credentials:1.5.0'\n    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'\n    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'\n}\n");
+        string properties = Path.Combine(path, "..", "gradle.properties");
+        if (File.Exists(properties) && !File.ReadAllText(properties).Contains("android.useAndroidX")) File.AppendAllText(properties, "\nandroid.useAndroidX=true\n");
+    }
+}
+#endif

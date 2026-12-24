@@ -6,7 +6,7 @@ namespace RuneTrap
     public class Sounds
     {
         readonly AudioSource source;
-        public readonly AudioClip Hit, Swing, Shoot, Cast, Blast, Heal, Win, Lose, Click;
+        public readonly AudioClip Hit, Swing, Shoot, Cast, Blast, Heal, Win, Lose, Click, Ice, Zap, Horn, Step;
 
         public Sounds(GameObject host)
         {
@@ -20,6 +20,10 @@ namespace RuneTrap
             Win = Make("win", 0.7f, 440, 1320, 0f);
             Lose = Make("lose", 0.8f, 330, 90, 0.05f);
             Click = Make("click", 0.05f, 700, 700, 0f);
+            Ice = Make("ice", 0.3f, 1500, 700, 0.35f);
+            Zap = Make("zap", 0.18f, 1800, 200, 0.7f);
+            Horn = Make("horn", 1.1f, 110, 82, 0.08f);
+            Step = Make("step", 0.2f, 260, 120, 0.7f);
         }
 
         static AudioClip Make(string name, float seconds, float from, float to, float noise)
@@ -40,6 +44,6 @@ namespace RuneTrap
             return c;
         }
 
-        public void Play(AudioClip c, float volume = 0.7f) { source.PlayOneShot(c, volume); }
+        public void Play(AudioClip c, float volume = 0.7f) { source.PlayOneShot(c, volume * Settings.Sound); }
     }
 }

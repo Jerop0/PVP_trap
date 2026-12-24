@@ -72,6 +72,7 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           targetPlatform: Android
+          customParameters: ${{ vars.RUNETRAP_API_URL && format('-runetrapApi {0}', vars.RUNETRAP_API_URL) || '' }} ${{ vars.GOOGLE_WEB_CLIENT_ID && format('-runetrapGoogleClient {0}', vars.GOOGLE_WEB_CLIENT_ID) || '' }}
           buildName: RuneTrap
           buildMethod: ProjectSetup.BuildFromCommandLine
           versioning: Custom
@@ -83,8 +84,70 @@ jobs:
           androidKeyaliasName: ${{ inputs.kind == 'aab' && secrets.ANDROID_KEYALIAS_NAME || '' }}
           androidKeyaliasPass: ${{ inputs.kind == 'aab' && secrets.ANDROID_KEYALIAS_PASS || '' }}
 
+      - name: Show errors
+        if: always()
+        run: .github/scripts/unity_errors.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: Build-Logs
+          path: logs
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@v6
         with:
           name: RuneTrap-Android
           path: build/Android
           if-no-files-found: error
+
+  # Starts the real game, opens every screen, plays fights and takes pictures.
+  # Runs after the build because a personal Unity licence works in one place at a time.
+  screens:
+    needs: android
+    if: inputs.kind != 'aab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Clean the Unity email
+        env:
+          EMAIL: ${{ secrets.UNITY_EMAIL }}
+        run: |
+          CLEAN=$(printf '%s' "$EMAIL" | tr -d '[:space:]')
+          echo "::add-mask::$CLEAN"
+          echo "UNITY_EMAIL_CLEAN=$CLEAN" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v5
+      - name: Make room for the Unity image
+        uses: jlumbroso/free-disk-space@v1.3.1
+      - uses: actions/cache@v5
+        with:
+          path: Library
+          key: Library-Tests-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-Tests-
+      - name: PlayMode tests and screenshots
+        uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ env.UNITY_EMAIL_CLEAN }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          testMode: playmode
+          artifactsPath: playmode
+      - name: Show results
+        if: always()
+        run: |
+          .github/scripts/unity_errors.sh
+          python3 .github/scripts/report_nunit.py playmode Screenshots
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: Game-Screenshots
+          path: Screenshots
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: PlayMode-Results
+          path: |
+            playmode
+            logs
+          if-no-files-found: ignore

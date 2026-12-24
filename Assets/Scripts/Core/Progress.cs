@@ -5,7 +5,7 @@ namespace RuneTrap.Core
     // Level gives health and mana. Skills rise by USING them, not by spending points.
     public class Progress
     {
-        public const int MaxLevel = 30, StartSkill = 10, MaxSkill = 40;
+        public const int MaxLevel = 100, StartSkill = 10, MaxSkill = 60;
         public int Level = 1, Xp;
         public int WeaponSkill = StartSkill, WeaponTries;
         public int MagicSkill = StartSkill, MagicTries;
