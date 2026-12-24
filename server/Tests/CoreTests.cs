@@ -372,6 +372,38 @@ public class MissionTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void A_hero_at_a_mission_portal_strikes_the_portal_and_not_its_guards()
+    {
+        foreach (ClassInfo c in Classes.All)
+        {
+            var d = new Duel(Build.Fair(c.Id, Loadout.Starter), null, Arenas.Court, Duel.NoRing) { AutoEnd = false };
+            Fighter hero = d.Fighters[0];
+            hero.Pos = new V2(0, 0);
+            Fighter portal = d.AddUnit(Monsters.Portal, 5, Power.None, 1, new V2(0, 1.8f));
+            Fighter guard = d.AddUnit(Monsters.Rattler, 5, Power.None, 1, new V2(0, -1));
+            for (int i = 0; i < 40; i++) d.Step();
+            Assert.True(portal.Taken > 0, c.Name);
+            Assert.Equal(0, guard.Taken, 3);
+        }
+    }
+
+    [Fact]
+    public void Mission_portals_do_not_flood_the_field()
+    {
+        foreach (Mission m in Missions.All.Where(m => m.Objective == Objective.Portals))
+        {
+            var e = new Encounter(m, Build.Fair(ClassId.Guardian, Loadout.Starter), 3);
+            for (int i = 0; i < 30 * 90; i++)
+            {
+                e.Hero.Hp = e.Hero.MaxHp;
+                e.Step(default);
+                // The limit, one wave unit and the pair that this unit may call itself.
+                Assert.True(e.Duel.Fighters.Count(f => f.Team == 1 && f.Alive && !f.Class.Fixed) <= Duel.PortalCrowd + 4, m.Name);
+            }
+        }
+    }
+
+    [Fact]
     public void A_first_win_pays_full_and_a_replay_half_and_stars_only_grow()
     {
         var p = new Profile();
@@ -490,6 +522,29 @@ public class ProfileTests
         Profile again = Copy(p, save);
         Assert.Equal(p.Bag.Count, again.Bag.Count);         // converting twice gives nothing twice
         Assert.Equal(Rarity.Rare, again.WornIn(ItemSlot.Weapon).Value.Info.Rarity);
+        Assert.Equal(done, again.StarCount);
+    }
+
+    [Theory]
+    [InlineData(0), InlineData(1), InlineData(2), InlineData(3), InlineData(5), InlineData(8), InlineData(11), InlineData(12)]
+    public void An_old_save_keeps_its_road_open_however_often_it_is_loaded(int done)
+    {
+        var save = new Dictionary<string, int> { ["missions"] = done, ["trophies"] = (1 << (done / 3)) - 1 };
+        int Get(string k, int d) => save.TryGetValue(k, out int v) ? v : d;
+        var p = new Profile();
+        for (int i = 0; i < 3; i++)
+        {
+            p.Load(Get);
+            Assert.Equal(done, p.StarCount);
+            Assert.Equal(done, p.Stats[(int)Stat.Missions]);
+            Assert.Equal(done / 3, p.TrophyCount);
+            p.Save((k, v) => save[k] = v);
+        }
+        for (int c = 0; c < done / 3; c++) Assert.True(p.Restored(c));
+        int next = done / 3 * 6;
+        Assert.True(p.Open(next));                                          // the chapter that was open stays open
+        if (done % 3 == 2) for (int s = 0; s < 6; s++) Assert.True(p.Open(next + s));      // and so does its boss
+        Assert.True(p.Next >= next);                                        // the map does not send a veteran back
     }
 
     [Fact]

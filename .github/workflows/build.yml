@@ -125,12 +125,14 @@ jobs:
           restore-keys: Library-Tests-
       - name: PlayMode tests and screenshots
         uses: game-ci/unity-test-runner@v4
+        timeout-minutes: 40       # less than the job, so a run that hangs still shows its log
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ env.UNITY_EMAIL_CLEAN }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           testMode: playmode
+          coverageEnabled: false
           artifactsPath: playmode
       - name: Show results
         if: always()

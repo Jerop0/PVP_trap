@@ -12,6 +12,7 @@ namespace RuneTrap.Core
         V2 move;
         int step;                   // place in a boss pattern
         int lastSlot = -1, lastPhase = 1;
+        int around;                 // side taken around a wall on the way to a portal, 0 = none
 
         public Bot(float skill, int seed) { this.skill = skill; rng = new Random(seed); }
 
@@ -41,6 +42,8 @@ namespace RuneTrap.Core
         // Most monsters go for the nearest target. Some prefer what the hero must protect.
         static Fighter Prey(Duel d, Fighter me)
         {
+            // A hero closes the portals first: as long as one is open, more enemies come.
+            if (!me.Class.Monster) return d.Portal(me) ?? d.Enemy(me);
             Fighter near = d.Enemy(me);
             if (!me.Class.Monster || me.Class.Brain == Brain.Assassin || me.Class.Boss) return near;
             if (me.Index % 2 == 0)
@@ -68,10 +71,12 @@ namespace RuneTrap.Core
             V2 to = foe.Pos - me.Pos;
             float dist = to.Len, keep = me.Class.BotRange + foe.Body - 0.45f;
             V2 dir = to.Norm, want;
-            bool sees = d.CanSee(me.Pos, foe.Pos);
+            bool sees = d.CanSee(me.Pos, foe.Pos), hunt = !me.Class.Monster && b == Brain.Hero && foe.Class.Brain == Brain.Portal;
+            if (sees) around = 0;
 
             // Wounded careful monsters hide behind cover.
             if ((b == Brain.Mage || b == Brain.Healer || b == Brain.Ranged) && me.Hp < me.MaxHp * 0.3f && sees && dist < keep + 1) want = dir * -1f + dir.Side * (0.5f * strafe);
+            else if (!sees && hunt) want = Around(d, me, dir);
             else if (!sees) want = dir + dir.Side * (0.9f * strafe);          // walk around cover
             else if (dist > keep + 0.5f) want = dir + dir.Side * ((b == Brain.Assassin ? 0.8f : 0.35f) * strafe);
             else if (dist < keep - 0.8f) want = dir * -1f + dir.Side * (0.7f * strafe);
@@ -110,8 +115,31 @@ namespace RuneTrap.Core
 
             // Slide past pillars.
             V2 next = me.Pos + want.Norm * 0.8f;
-            if (d.HitsSolid(next, me.Body)) want = want.Norm.Side * strafe;
+            if (d.HitsSolid(next, me.Body)) want = hunt ? Around(d, me, want.Norm) : want.Norm.Side * strafe;
             return want.Norm;
+        }
+
+        // Follows a wall on one side until the way is free. Portals do not walk, so waiting for them does not help.
+        V2 Around(Duel d, Fighter me, V2 dir)
+        {
+            if (Clear(d, me, dir)) return dir;
+            float left = Bend(d, me, dir, 1), right = Bend(d, me, dir, -1);
+            if (around == 0) around = left <= right ? 1 : -1;
+            if ((around > 0 ? left : right) > 3) around = -around;      // closed on this side
+            float turn = around > 0 ? left : right;
+            return turn > 3 ? dir.Side * strafe : dir.Turn(turn * around);
+        }
+
+        static float Bend(Duel d, Fighter me, V2 dir, int side)
+        {
+            for (float t = 0.3f; t < 2.8f; t += 0.3f) if (Clear(d, me, dir.Turn(t * side))) return t;
+            return 9;
+        }
+
+        static bool Clear(Duel d, Fighter me, V2 dir)
+        {
+            V2 far = me.Pos + dir * 0.8f;
+            return far.Len < d.Radius - me.Body && !d.HitsSolid(me.Pos + dir * 0.4f, me.Body) && !d.HitsSolid(far, me.Body);
         }
 
         // A boss follows the pattern of its phase, so players can learn it. It skips a step that makes no sense right now.

@@ -103,7 +103,8 @@ namespace RuneTrap.Core
             int units = 0;
             foreach (Wave w in waves) units = Math.Max(units, w.Units.Length);
             // Groups hit softer than a single enemy, so a crowd is a challenge and not a wall.
-            float group = units >= 3 ? 0.62f : units == 2 ? 0.78f : 1;
+            // Portals call helpers next to the waves, so those fights are always against a crowd.
+            float group = units >= 3 || o == Objective.Portals ? 0.62f : units == 2 ? 0.78f : 1;
             var m = new Mission
             {
                 Name = name, Objective = o, Arena = arena, Second = second, Third = third, Limit = limit, Count = count, Ally = ally, Story = story, Waves = waves,
@@ -230,7 +231,7 @@ namespace RuneTrap.Core
                     break;
                 case Objective.Portals:
                     for (int i = 0; i < m.Count; i++)
-                        Duel.AddUnit(Monsters.Portal, m.Level, new Power(0.75f, 1), 1, new V2(0, r * 0.68f).Turn((i - (m.Count - 1) / 2f) * 1.15f));
+                        Duel.AddUnit(Monsters.Portal, m.Level, new Power(0.5f, m.Power.Damage), 1, new V2(0, r * 0.68f).Turn((i - (m.Count - 1) / 2f) * 1.15f));
                     break;
                 case Objective.Collect:
                     for (int i = 0; i < m.Count; i++) Mark(new V2(0, r * (0.45f + 0.35f * Duel.Roll())).Turn(i * 6.283f / m.Count + Duel.Roll() * 0.5f), 0.9f, 1);
@@ -337,15 +338,16 @@ namespace RuneTrap.Core
             bool boss = m.Objective == Objective.Boss || m.Objective == Objective.Seals;
             if (!boss)
             {
-                int most = m.Objective == Objective.Survive ? 3 : 2;
+                bool portals = m.Objective == Objective.Portals;            // the portals send enemies too
+                int most = m.Objective == Objective.Survive ? 3 : portals ? 1 : 2;
                 waveWait -= Duel.Tick;
                 bool onKill = m.Objective == Objective.Eliminate || m.Objective == Objective.Elite || m.Objective == Objective.Timed || m.Objective == Objective.Protect;
-                if (onKill ? foes == 0 && waveWait <= 0 : foes < most && waveWait <= 0)
+                if (onKill ? foes == 0 && waveWait <= 0 : foes < most && waveWait <= 0 && (!portals || Duel.Crowd(1) <= Duel.PortalCrowd))
                 {
                     bool more = !onKill || WaveIndex < m.Waves.Length;
                     if (!more) { Duel.Finish(0); return; }
                     NextWave();
-                    waveWait = onKill ? 1.2f : 7f;
+                    waveWait = onKill ? 1.2f : portals ? 13f : 7f;
                 }
                 if (onKill && foes > 0) waveWait = 1.2f;
             }

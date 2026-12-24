@@ -243,6 +243,30 @@ namespace RuneTrap.Core
             return best;
         }
 
+        // The nearest portal that a mission asks the hero to destroy, or null. Portals called by a boss are not meant.
+        public Fighter Portal(Fighter f)
+        {
+            Fighter best = null;
+            float bestScore = float.MaxValue;
+            foreach (Fighter e in Fighters)
+            {
+                if (e.Team == f.Team || !e.Alive || e.Class.Brain != Brain.Portal || e.Master >= 0) continue;
+                float s = (e.Pos - f.Pos).Len + (CanSee(f.Pos, e.Pos) ? 0 : 6);
+                if (s < bestScore) { bestScore = s; best = e; }
+            }
+            return best;
+        }
+
+        bool InReach(Fighter f, Fighter e) { return (e.Pos - f.Pos).Len <= f.Class.AttackRange + e.Body - 0.45f && CanSee(f.Pos, e.Pos); }
+
+        // Whom the weapon hits. A hero who stands at a mission portal strikes the portal: its guards are always closer,
+        // so with the nearest enemy only, the portal would never be hit. Spells still go where the player aims.
+        Fighter WeaponTarget(Fighter f)
+        {
+            Fighter p = f.Class.Monster ? null : Portal(f);
+            return p != null && InReach(f, p) ? p : Enemy(f);
+        }
+
         // Advance the whole match by one tick (1/30 s). Same commands in = same match out.
         public void Step(Command c0, Command c1)
         {
@@ -359,11 +383,9 @@ namespace RuneTrap.Core
         {
             ClassInfo k = f.Class;
             if (f.AttackCd > 0 || k.AttackDamage <= 0 || f.Has(Status.Fear)) return;
-            Fighter e = Enemy(f);
-            if (e == null || !e.Alive) return;
+            Fighter e = WeaponTarget(f);
+            if (e == null || !e.Alive || !InReach(f, e)) return;
             V2 to = e.Pos - f.Pos;
-            float reach = k.AttackRange + e.Body - 0.45f;
-            if (to.Len > reach || !CanSee(f.Pos, e.Pos)) return;
             f.AttackCd = k.AttackDelay;
             f.Facing = to.Norm;
             float dmg = k.AttackDamage * f.WeaponPower * f.Primed;
@@ -452,12 +474,17 @@ namespace RuneTrap.Core
                 Fighter m = Find(f.Master);
                 if (m != null && m.Alive) Heal(m, m.MaxHp * 0.012f, Effect.HealingRoots);
             }
-            else if (b == Brain.Portal && f.Clock >= 7)
+            else if (b == Brain.Portal && f.Clock >= (f.Master < 0 ? PortalDelay : 7))
             {
                 f.Clock = 0;
-                if (f.Kit.Length > 0) CallUnits(f, f.Kit[0]);
+                if (f.Kit.Length > 0 && (f.Master >= 0 || Crowd(f.Team) < PortalCrowd)) CallUnits(f, f.Kit[0]);
             }
         }
+
+        // Mission portals share one limit. Without it every portal fills the field on its own and the fight never thins out.
+        public const float PortalDelay = 11;
+        public const int PortalCrowd = 3;
+        public int Crowd(int team) { int n = 0; foreach (Fighter f in Fighters) if (f.Team == team && f.Alive && !f.Class.Fixed) n++; return n; }
 
         static readonly float[] PhaseAt = { 0.7f, 0.35f };
 

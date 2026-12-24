@@ -117,6 +117,7 @@ namespace RuneTrap.Core
             if (n < 0 || n >= Stars.Length) return false;
             if (Stars[n] != 0 || n == 0) return true;
             int slot = n % 6;
+            if (slot == 2 && Stars[n + 1] != 0) return true;        // whoever is further down the road may take the side path too
             return Stars[n - (slot == 3 || slot == 5 ? 2 : 1)] != 0;
         }
 
@@ -124,7 +125,14 @@ namespace RuneTrap.Core
         {
             get
             {
-                for (int n = 0; n < Stars.Length; n++) if (!Missions.All[n].Side && Stars[n] == 0 && Open(n)) return n;
+                // The road goes on after the furthest win. Gaps that an old save left behind come last.
+                int far = Stars.Length - 1;
+                while (far > 0 && Stars[far] == 0) far--;
+                for (int i = 0; i < Stars.Length; i++)
+                {
+                    int n = (far + i) % Stars.Length;
+                    if (!Missions.All[n].Side && Stars[n] == 0 && Open(n)) return n;
+                }
                 return Stars.Length - 1;
             }
         }
@@ -467,15 +475,9 @@ namespace RuneTrap.Core
         {
             Array.Clear(Stars, 0, Stars.Length);
             if (get("rt.map", 0) != 0) { for (int n = 0; n < Stars.Length; n++) Stars[n] = get("rt.star." + n, 0) & 7; return; }
-            // First version: twelve missions in a row, four chapters of three.
-            for (int i = 0; i < Math.Min(12, MissionsDone); i++)
-            {
-                int n = i / 3 * 6;
-                Stars[n] |= 1;
-                if (i % 3 >= 1) Stars[n + 1] |= 1;
-                if (i % 3 >= 1) Stars[n + 3] |= 1;
-                if (i % 3 == 2) Stars[n + 5] |= 1;
-            }
+            // First version: twelve missions in a row, four chapters of three. Every old win is one star on one mission:
+            // the first of the chapter, the one before the boss (so the boss stays open), and the boss.
+            for (int i = 0; i < Math.Min(12, MissionsDone); i++) Stars[i / 3 * 6 + (i % 3 == 0 ? 0 : i % 3 == 1 ? 3 : 5)] = 1;
         }
 
         // Older saves had three weapons, three armours and five outfits per class. Nothing is lost and nothing is given twice:
@@ -484,6 +486,7 @@ namespace RuneTrap.Core
         {
             for (int c = 0; c < 4; c++)
                 for (int i = 1; i < 5; i++) if ((get("c" + c + ".own2", 0) & (1 << i)) != 0) Owned.Add(i);
+            Array.Clear(Stats, 0, Stats.Length);        // loading the same old save again must not count its wins again
             Stats[(int)Stat.Stars] = StarCount;
             Stats[(int)Stat.Duels] = PvpWins;
             Stats[(int)Stat.Bosses] = TrophyCount;

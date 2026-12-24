@@ -828,6 +828,8 @@ namespace RuneTrap
             {
                 duel.Fighters[0].Hp = duel.Fighters[0].MaxHp * 0.8f;
                 duel.Fighters[0].Mana = duel.Fighters[0].MaxMana;
+                // The picture hero is far above the level of these bosses. Keep a boss standing in its last phase, so all its attacks can be seen.
+                foreach (Fighter f in duel.Fighters) if (f.Class.Boss && f.Alive) f.Hp = Mathf.Max(f.Hp, f.MaxHp * 0.34f);
                 mission.Step(hand.Think(duel, 0));
                 bool seen = false;
                 foreach (DuelEvent e in duel.Events) if (wanted != Effect.None && e.Effect == wanted && (e.Type == Core.EventType.Cast || e.Type == Core.EventType.Blast)) seen = true;

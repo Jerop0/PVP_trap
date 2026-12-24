@@ -47,8 +47,17 @@ public static class ProjectSetup
         }
         if (!File.Exists(ScenePath))
         {
-            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            // Never replace a saved scene that is open: during a test run it holds Unity's test controller, and without
+            // that the run waits forever. Next to an unsaved scene Unity cannot add another one, so there it is replaced.
+            var open = EditorSceneManager.GetActiveScene();
+            bool beside = open.path != "";
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, beside ? NewSceneMode.Additive : NewSceneMode.Single);
             EditorSceneManager.SaveScene(scene, ScenePath);
+            if (beside)
+            {
+                EditorSceneManager.SetActiveScene(open);
+                EditorSceneManager.CloseScene(scene, true);
+            }
         }
         EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
 
