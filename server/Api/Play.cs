@@ -161,7 +161,10 @@ public class BattleRoom : Room
     public override IEnumerable<string> Names => clients.Select(c => c.Info.Name);
     public Client ClientOf(int seat) => clients[seat];
     public bool Told(int seat) => told[seat];
-    public bool Left(BattleHost.Seat s) => s.GaveUp || s.Away > Grace;
+    static bool Gone(BattleHost.Seat s) => s.GaveUp || s.Away > Grace;
+    // Whoever has already fallen in a showdown may go home without a penalty.
+    bool Fallen(int seat) => Def.Rule == Rule.Showdown && Host.Battle.Place[seat] > 1;
+    public bool Left(BattleHost.Seat s) => Gone(s) && !Fallen(s.Index);
 
     public override void Resume(Client c)
     {
@@ -193,7 +196,7 @@ public class BattleRoom : Room
     void CheckLeft()
     {
         List<BattleHost.Seat> seats = Host.Seats;
-        bool[] left = seats.Select(Left).ToArray();
+        bool[] left = seats.Select(Gone).ToArray();
         if (left.All(l => l)) { Reason = "left"; Host.Battle.End(-1); }
         else if (Def.TwoSides)
             for (int t = 0; t < 2; t++)
@@ -209,7 +212,8 @@ public class BattleRoom : Room
         {
             if (!s.GaveUp || told[s.Index]) continue;
             told[s.Index] = true;
-            clients[s.Index].Send(Msg.Result, new { mode = Mode, won = false, left = true, rated = Rated, reason = "surrender" });
+            bool fallen = Fallen(s.Index);
+            clients[s.Index].Send(Msg.Result, new { mode = Mode, won = false, left = !fallen, rated = Rated, waiting = fallen && Rated, place = Host.Battle.Place[s.Index], reason = fallen ? "fallen" : "surrender" });
             clients[s.Index].Finish();
             release(Accounts[s.Index], this);
         }

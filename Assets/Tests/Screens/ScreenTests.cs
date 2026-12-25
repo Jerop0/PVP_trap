@@ -17,7 +17,7 @@ public class ScreenTests
     const string Folder = "Screenshots";
     static readonly Vector2Int Size = new Vector2Int(1600, 720);
 
-    static readonly string[] Pages = { "create", "lobby", "world", "skills", "equipment", "looks", "shop", "rankings", "arena", "season", "tasks", "settings", "victory" };
+    static readonly string[] Pages = { "create", "lobby", "arena", "world", "skills", "guns", "equipment", "looks", "shop", "rankings", "season", "tasks", "settings", "waiting", "victory", "battle-result", "scoreboard" };
 
     [UnityTest]
     public IEnumerator Every_screen_opens([ValueSource(nameof(Pages))] string page)
@@ -41,6 +41,18 @@ public class ScreenTests
         for (int i = 0; i < 5; i++) yield return null;
         Picture(fight);
         Assert.IsTrue(seen, fight + ": the wanted moment did not come");
+    }
+
+    // Mode and seconds: bots play for all seats, also for the own hero.
+    static readonly string[] Battles = { "battle-duel-8", "battle-squad-30", "battle-team-40", "battle-war-60", "battle-showdown-14", "battle-raid-20" };
+
+    [UnityTest]
+    public IEnumerator Every_kind_of_battle_runs([ValueSource(nameof(Battles))] string battle)
+    {
+        yield return Start();
+        GameMain.Instance.Pose(battle);
+        for (int i = 0; i < 20; i++) yield return null;
+        Picture(battle);
     }
 
     static IEnumerator Start()

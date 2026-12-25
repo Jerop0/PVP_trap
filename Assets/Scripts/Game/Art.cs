@@ -123,7 +123,7 @@ namespace RuneTrap
             {
                 float n = Tile(x, y, 6), fine = Mathf.PerlinNoise(x * 40 + 60, y * 40 + 60);
                 if (kind == 2) { float s = 0.5f + n * 0.2f + (fine - 0.5f) * 0.05f; return new Color(s * 0.8f, s * 0.93f, s * 1.08f, 1); }
-                if (kind == 3) return Color.Lerp(new Color(0.27f, 0.23f, 0.17f), new Color(0.33f, 0.42f, 0.2f), Smooth(0.42f, 0.62f, n)) * (0.85f + fine * 0.3f);
+                if (kind == 3) return Color.Lerp(new Color(0.27f, 0.23f, 0.17f), new Color(0.31f, 0.37f, 0.21f), Smooth(0.42f, 0.66f, n)) * (0.85f + fine * 0.3f);
 
                 // Uneven slabs: every row is shifted, every slab has its own shade.
                 float rows = kind == 1 ? 3 : 4, v = (y + 1) / 2 * rows;

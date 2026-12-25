@@ -330,6 +330,29 @@ public class ApiTests(Server server) : IClassFixture<Server>
     }
 
     [Fact]
+    public async Task Whoever_has_fallen_in_a_showdown_may_leave_without_a_penalty()
+    {
+        Player a = await Guest(2), b = await Guest(0);
+        Room.Speed = 14;
+        try
+        {
+            using WebSocket wa = await Play(a, ClassId.Flamecaller, "mode=showdown"), wb = await Play(b, ClassId.Guardian, "mode=showdown");
+            Task<(Guest, JsonElement)> other = Fight(wb);
+            (Guest g, JsonElement early) = await Fight(wa, null, x => x.Battle.State == BattleInfo.Stage.Play && !x.Duel.Fighters[0].Alive);
+            JsonElement r = early;
+            if (r.ValueKind == JsonValueKind.Undefined) { await Send(wa, Msg.Surrender, []); r = Text(await Wait(wa, Msg.Result)); }
+            Assert.False(r.GetProperty("left").GetBoolean());
+            Assert.InRange(r.GetProperty("place").GetInt32(), 1, 8);
+            (Guest _, JsonElement end) = await other;
+            Assert.False(end.GetProperty("left").GetBoolean());
+        }
+        finally { Room.Speed = 1; }
+        JsonElement match = default;
+        for (int i = 0; i < 40; i++) { JsonElement all = await Json(await a.Http.GetAsync("/v1/matches")); if (all.GetArrayLength() > 0) { match = all[0]; break; } await Task.Delay(100); }
+        Assert.Equal("showdown", match.GetProperty("mode").GetString());
+    }
+
+    [Fact]
     public async Task A_trial_runs_on_the_server_and_only_open_trials_start()
     {
         Player p = await Guest(2);

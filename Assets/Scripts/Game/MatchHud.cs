@@ -25,7 +25,9 @@ namespace RuneTrap
         readonly bool two;
         float nextLook;
         string lastKiller = "";
-        public Action OpenBoard = delegate { };
+        public Action OpenBoard = delegate { }, Leave = delegate { };
+        readonly Button leave;
+        int place;
 
         public static readonly Color Blue = new Color(0.4f, 0.74f, 1f), Red = new Color(1f, 0.42f, 0.34f);
 
@@ -68,6 +70,8 @@ namespace RuneTrap
             back = Ui.At(Ui.Title(root, "", 50, Ui.Text, TextAnchor.MiddleCenter), 0.5f, 0.5f, 0, -46, 700, 70);
             killer = Ui.At(Ui.Label(root, "", 24, Ui.Dim, TextAnchor.MiddleCenter, true), 0.5f, 0.5f, 0, 8, 700, 34);
             Ui.Shade(killer, 0.9f);
+            leave = Ui.At(ui.Button(root, "Leave", Ui.Style.Normal, () => Leave(), null, 22), 0.5f, 0.5f, 0, 66, 240, 60);
+            leave.gameObject.SetActive(false);
             for (int i = 0; i < 5; i++)
             {
                 var l = new Line { Root = Ui.Put(Ui.Box(root, new Color(0.04f, 0.06f, 0.1f, 0.88f), Color.clear, false), 14, 96 + i * 29, 292, 26), Age = 99 };
@@ -149,7 +153,10 @@ namespace RuneTrap
             }
 
             bool down = !me.Alive && info.State == BattleInfo.Stage.Play;
-            back.text = !down ? "" : info.BackIn > 0 ? Words.T("Back in") + " " + Mathf.CeilToInt(info.BackIn) : m.Rule == Rule.Showdown || m.Rule == Rule.Raid ? Words.T("You are out") : "";
+            bool over = down && info.BackIn <= 0 && (m.Rule == Rule.Showdown || m.Rule == Rule.Raid && info.Lives <= 0);
+            if (!down) place = 0; else if (place == 0) place = info.Left + 1;
+            back.text = !down ? "" : info.BackIn > 0 ? Words.T("Back in") + " " + Mathf.CeilToInt(info.BackIn) : m.Rule == Rule.Showdown ? Words.T("Place") + " " + place : over ? Words.T("You are out") : "";
+            if (leave.gameObject.activeSelf != over) leave.gameObject.SetActive(over);
             killer.text = down && lastKiller != "" ? Words.T("Defeated by") + " " + lastKiller : "";
             foreach (Line l in lines) { l.Age += Time.deltaTime; bool on = l.Age < 6; if (l.Root.gameObject.activeSelf != on) l.Root.gameObject.SetActive(on); }
 

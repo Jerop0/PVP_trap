@@ -339,7 +339,7 @@ namespace RuneTrap
             fx.MyTint = mine != null && mine.Style > 0 ? Color.Lerp(Color.white, Look.Rgb(mine.Tint), 0.75f) : Color.white;
             fx.FoeTint = Color.white;
             hud = new BattleHud(ui, duel, mode == Mode.Practice ? duel.Fighters[0].Class.Name : HeroName, PauseMenu, info);
-            if (hud.Match != null) hud.Match.OpenBoard = OpenBoard;
+            if (hud.Match != null) { hud.Match.OpenBoard = OpenBoard; hud.Match.Leave = Leave; }
             foreach (Fighter q in duel.Fighters) Show(q);
             arena.SetRing(duel.Radius);
             input.Reset();
@@ -352,6 +352,7 @@ namespace RuneTrap
             // Battles and server fights count down by themselves; everybody starts at the same moment.
             state = info != null || guest != null ? State.Fight : State.Countdown;
             hud.Banner(title, text, Ui.Gold, 3);
+            lesson = mode == Mode.Mission && missionIndex == 0 && Profile.Stars[0] == 0 || mode == Mode.Practice ? 0 : Lessons.Length;
             fx.Sync(duel);
         }
 
@@ -573,6 +574,7 @@ namespace RuneTrap
             if (state == State.Fight && !frozen) Advance();
             if (duel == null) return;
             Count();
+            if (state == State.Fight) Teach();
             if (state == State.Ending)
             {
                 slow -= Time.unscaledDeltaTime;
@@ -605,6 +607,15 @@ namespace RuneTrap
             if (InFight && !Screens.HasPopup) aim.Show(input, duel, hero); else aim.Hide();
             string line = mode == Mode.Server && Server != null && Server.Reconnecting ? "Connection lost. Coming back..." : mode == Mode.Hunt ? "Bosses beaten: " + kills + "   Best: " + Profile.HuntBest : info != null ? "" : note;
             hud.Draw(duel, input, rig.Cam, views, fx, mode == Mode.Hunt || line.StartsWith("Connection") ? null : marks, mission != null ? mission.Clock : marks != null ? marks.Clock : duel.Time, line, mode == Mode.Server && Server != null ? Server.Ping : -1);
+        }
+
+        // The first steps: how to walk, shoot, swap and trap.
+        static readonly string[] Lessons = { "Walk with the left thumb.", "Drag the right stick to aim and fire. Just hold it, and the gun aims by itself.", "Tap the picture of the gun to swap. That is faster than a reload.", "Hit an enemy from two different sides to close the rune trap." };
+        int lesson;
+        void Teach()
+        {
+            if (lesson >= Lessons.Length || duel.Time < 0.5f + lesson * 5) return;
+            hud.Banner("", Words.T(Lessons[lesson++]), Ui.Gold, 4.6f);
         }
 
         // 3, 2, 1, and the start of every round.
@@ -914,8 +925,8 @@ namespace RuneTrap
             o.Reward = r;
             o.Level = p.Level; o.XpTo = Share(p);
             if (league && m.Ladder) { o.Ladder = "Bot league"; o.Rating = r.Rating; o.Change = r.Change; }
-            else if (j != null && j["rated"].Bool && !left) { o.Ladder = "Online rating"; o.Rating = j["rating"].Int; o.Change = j["change"].Int; }
-            else o.Note = left ? "Leaving a battle counts as a defeat." : m.Rule == Rule.Raid ? "" : online != null ? (j["friends"].Bool ? "Private room: no rating" : "Not rated: the teams had different numbers of real players") : Networked ? "Wi-Fi room: no rating" : "";
+            else if (j != null && j["rated"].Bool && !left && !j["waiting"].Bool) { o.Ladder = "Online rating"; o.Rating = j["rating"].Int; o.Change = j["change"].Int; }
+            else o.Note = left ? "Leaving a battle counts as a defeat." : j != null && j["waiting"].Bool ? "Your rating changes when the battle ends." : m.Rule == Rule.Raid ? "" : online != null ? (j["friends"].Bool ? "Private room: no rating" : "Not rated: the teams had different numbers of real players") : Networked ? "Wi-Fi room: no rating" : "";
             Save();
 
             string key = m.Key;
