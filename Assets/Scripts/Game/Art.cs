@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace RuneTrap
 {
-    // Pictures painted by code: particles, ground marks, ground textures, buttons, frames and icons.
+    // Pictures painted by code (sparks, smoke, buttons, crosshairs) and the ones that come from files (icons, weapons, portraits).
     public static class Art
     {
         static readonly Dictionary<string, Texture2D> textures = new Dictionary<string, Texture2D>();
@@ -37,21 +37,6 @@ namespace RuneTrap
         public static Texture2D Beam { get { return Paint("beam", 64, (x, y) => White(Smooth(1, 0.55f, Mathf.Abs(x)) * Mathf.Lerp(1, 0.25f, (y + 1) / 2) * Smooth(1, 0.94f, y))); } }
         // A flying bullet: bright head, thin tail.
         public static Texture2D Streak { get { return Paint("streak", 64, (x, y) => { float v = (y + 1) / 2, w = Mathf.Lerp(0.12f, 0.75f, v * v); return White(Smooth(w, w * 0.15f, Mathf.Abs(x)) * Smooth(0, 0.6f, v) * Smooth(1, 0.9f, v)); }); } }
-        // The open side of a rune trap: everything except 80 degrees around "up", with arrows that point inwards.
-        public static Texture2D Trap
-        {
-            get
-            {
-                return Paint("trap", 256, (x, y) =>
-                {
-                    float r = Len(x, y), a = Mathf.Abs(Mathf.Atan2(x, y)) * Mathf.Rad2Deg;
-                    if (a < 80) return White(Smooth(0.035f, 0.01f, Mathf.Abs(r - 0.72f)) * 0.5f);
-                    float ring = Smooth(0.05f, 0.02f, Mathf.Abs(r - 0.72f)), end = Smooth(0.03f, 0.01f, Mathf.Abs(a - 81) * Mathf.Deg2Rad * r) * (r > 0.6f && r < 0.9f ? 1 : 0);
-                    float cell = Mathf.Abs(Mathf.Repeat((a - 80) / 33.4f, 1) - 0.5f) * 33.4f * Mathf.Deg2Rad * r, arrow = Mathf.Abs(r - 0.8f - cell * 0.9f) < 0.045f && cell < 0.11f ? 1 : 0;
-                    return White(Mathf.Max(ring, Mathf.Max(end, arrow)));
-                });
-            }
-        }
         public static Texture2D Shard { get { return Paint("shard", 32, (x, y) => White((1 - Mathf.Abs(x) * 2.2f - Mathf.Abs(y)) * 8)); } }
         public static Texture2D Leaf { get { return Paint("leaf", 32, (x, y) => White((0.55f * (1 - y * y) - Mathf.Abs(x)) * 8)); } }
         public static Texture2D RingTex { get { return Paint("ring", 128, (x, y) => { float r = Len(x, y); return White(Smooth(0.75f, 0.92f, r) * Smooth(1, 0.94f, r)); }); } }
@@ -76,34 +61,13 @@ namespace RuneTrap
             }
         }
 
-        // A magic circle: rings, spokes and small signs around the edge.
-        public static Texture2D Runes
-        {
-            get
-            {
-                return Paint("runes", 256, (x, y) =>
-                {
-                    float r = Len(x, y), a = Mathf.Atan2(y, x), v = 0;
-                    v += Smooth(0.022f, 0.006f, Mathf.Abs(r - 0.95f)) + Smooth(0.016f, 0.004f, Mathf.Abs(r - 0.72f)) + Smooth(0.014f, 0.004f, Mathf.Abs(r - 0.36f));
-                    float seg = Mathf.Repeat(a / (Mathf.PI * 2) * 12, 1) - 0.5f;
-                    int cell = Mathf.FloorToInt(Mathf.Repeat(a / (Mathf.PI * 2) * 12, 12));
-                    if (r > 0.76f && r < 0.91f)
-                    {
-                        float u = seg * 3.2f, w = (r - 0.835f) / 0.065f;
-                        bool on = Mathf.Abs(u - (cell % 3 - 1) * 0.35f) < 0.1f || Mathf.Abs(w - (cell % 2 == 0 ? u : -u) * 1.3f) < 0.2f && Mathf.Abs(u) < 0.6f;
-                        if (on) v += 0.9f;
-                    }
-                    // two triangles make a star inside
-                    for (int k = 0; k < 2; k++)
-                    {
-                        float m = -1;
-                        for (int i = 0; i < 3; i++) { float t = k * Mathf.PI / 3 + i * Mathf.PI * 2 / 3 + Mathf.PI / 6; m = Mathf.Max(m, x * Mathf.Cos(t) + y * Mathf.Sin(t)); }
-                        v += Smooth(0.016f, 0.004f, Mathf.Abs(m - 0.36f));
-                    }
-                    return White(v);
-                });
-            }
-        }
+        // The star of fire in front of a gun.
+        public static Texture2D Muzzle { get { return Paint("muzzle", 128, (x, y) => { float r = Len(x, y), a = Mathf.Atan2(y, x), spike = Mathf.Pow(Mathf.Abs(Mathf.Cos(a * 2.5f + 0.3f)), 6) * 0.75f + 0.25f; return White(Smooth(spike, spike * 0.1f, r) + Smooth(0.35f, 0, r)); }); } }
+        public static Texture2D Hole { get { return Paint("hole", 64, (x, y) => { float a = Mathf.Atan2(y, x), r = Len(x, y), edge = 0.3f + 0.1f * Mathf.PerlinNoise(a * 2 + 9, 3); float dark = Smooth(edge, edge * 0.5f, r), dust = Smooth(0.95f, 0.3f, r + 0.25f * Mathf.PerlinNoise(a * 3 + 20, 7)) * 0.45f; float c = Mathf.Lerp(0.55f, 0.03f, dark); return new Color(c, c * 0.96f, c * 0.9f, Mathf.Clamp01(dark + dust)); }); } }
+        public static Texture2D Splat { get { return Paint("splat", 128, (x, y) => { float a = Mathf.Atan2(y, x), r = Len(x, y) + 0.45f * Mathf.PerlinNoise(a * 2.2f + 30, 5) + 0.12f * Mathf.PerlinNoise(x * 9 + 40, y * 9 + 40); return White(Smooth(0.86f, 0.72f, r)); }); } }
+        public static Texture2D Cloud { get { return Paint("cloud", 128, (x, y) => { float n = Fbm(x * 2.2f + 12, y * 3.2f + 7); return White(Smooth(0.42f, 0.75f, n) * Smooth(1, 0.35f, Len(x, y * 1.1f)) * 0.9f); }); } }
+        // Spots for painted weapons.
+        public static Texture2D Camo { get { return Paint("camo", 256, (x, y) => { float n = Mathf.Clamp01((Tile(x, y, 7) - 0.28f) * 2.1f), k = Mathf.Floor(n * 5) / 4; n = Mathf.Clamp01(Mathf.Lerp(n, k, 0.75f)); return new Color(n, n, n, 1); }, true); } }
 
         static float Fbm(float x, float y) { return Mathf.PerlinNoise(x, y) * 0.55f + Mathf.PerlinNoise(x * 2.1f + 7, y * 2.1f + 3) * 0.3f + Mathf.PerlinNoise(x * 4.3f + 1, y * 4.3f + 9) * 0.15f; }
 
@@ -115,65 +79,6 @@ namespace RuneTrap
         }
 
         public static Texture2D Noise { get { return Paint("noise", 128, (x, y) => { float n = Mathf.Clamp01(Tile(x, y, 5) * 1.5f - 0.25f); return new Color(n, n, n, 1); }, true); } }
-
-        // Ground of a region: 0 worn paving, 1 dark basalt with glowing seams, 2 snow, 3 mud and moss, 4 city paving
-        public static Texture2D Ground(int kind)
-        {
-            return Paint("ground" + kind, 256, (x, y) =>
-            {
-                float n = Tile(x, y, 6), fine = Mathf.PerlinNoise(x * 40 + 60, y * 40 + 60);
-                if (kind == 2) { float s = 0.5f + n * 0.2f + (fine - 0.5f) * 0.05f; return new Color(s * 0.8f, s * 0.93f, s * 1.08f, 1); }
-                if (kind == 3) return Color.Lerp(new Color(0.27f, 0.23f, 0.17f), new Color(0.31f, 0.37f, 0.21f), Smooth(0.42f, 0.66f, n)) * (0.85f + fine * 0.3f);
-
-                // Uneven slabs: every row is shifted, every slab has its own shade.
-                float rows = kind == 1 ? 3 : 4, v = (y + 1) / 2 * rows;
-                int row = Mathf.FloorToInt(v);
-                float u = (x + 1) / 2 * rows + (row % 2) * 0.5f;
-                int col = Mathf.FloorToInt(u) % (int)rows;
-                float dx = Mathf.Min(Mathf.Repeat(u, 1), 1 - Mathf.Repeat(u, 1)), dy = Mathf.Min(Mathf.Repeat(v, 1), 1 - Mathf.Repeat(v, 1)), gap = Mathf.Min(dx, dy) + (fine - 0.5f) * 0.03f;
-                float shade = 0.85f + 0.3f * Mathf.PerlinNoise(col * 5.3f + 0.4f, row * 7.1f + 0.2f) + (n - 0.5f) * 0.35f;
-                if (kind == 1) return Color.Lerp(new Color(0.6f, 0.24f, 0.09f), new Color(0.31f, 0.27f, 0.28f) * shade, Smooth(0.006f, 0.032f, gap));
-                Color stone = kind == 4 ? new Color(0.5f, 0.45f, 0.5f) : new Color(0.42f, 0.46f, 0.55f);
-                Color c = stone * shade * Mathf.Lerp(0.5f, 1, Smooth(0.015f, 0.07f, gap)) * (1 + 0.14f * Smooth(0.1f, 0.06f, gap));
-                if (kind == 0) c = Color.Lerp(c, new Color(0.25f, 0.36f, 0.28f), Smooth(0.6f, 0.75f, n) * 0.6f);      // moss
-                c.a = 1;
-                return c;
-            }, true);
-        }
-
-        // The painted world map. Five lands in a wide valley between mountains and sea.
-        public static readonly Vector2[] Lands = { new Vector2(0.13f, 0.40f), new Vector2(0.32f, 0.66f), new Vector2(0.52f, 0.34f), new Vector2(0.70f, 0.66f), new Vector2(0.88f, 0.42f) };
-        static readonly Color[] LandColors = { new Color(0.27f, 0.34f, 0.44f), new Color(0.42f, 0.22f, 0.16f), new Color(0.66f, 0.76f, 0.86f), new Color(0.27f, 0.33f, 0.17f), new Color(0.42f, 0.34f, 0.44f) };
-        public static Sprite Map
-        {
-            get
-            {
-                Sprite s;
-                if (sprites.TryGetValue("map", out s) && s != null) return s;
-                Texture2D t = Paint("map", 512, (x, y) =>
-                {
-                    float u = (x + 1) / 2, v = (y + 1) / 2, n = Fbm(u * 7 + 3, v * 4 + 5), fine = Fbm(u * 30, v * 16);
-                    Color c = Color.black;
-                    float sum = 0;
-                    for (int i = 0; i < 5; i++)
-                    {
-                        float dx = (u - Lands[i].x) * 2.2f, dy = v - Lands[i].y, w = 1 / (0.003f + Mathf.Pow(dx * dx + dy * dy + (n - 0.5f) * 0.05f + 0.02f, 3));
-                        c += LandColors[i] * w; sum += w;
-                    }
-                    c /= sum;
-                    c *= 0.72f + fine * 0.55f;
-                    float ridge = Mathf.Abs(Fbm(u * 12 + 20, v * 7 + 2) - 0.5f);
-                    c = Color.Lerp(c * 1.35f, c, Smooth(0, 0.035f, ridge));
-                    float coast = Mathf.Min(v - 0.1f, 0.93f - v) + (n - 0.5f) * 0.22f;
-                    Color sea = Color.Lerp(new Color(0.07f, 0.13f, 0.22f), new Color(0.12f, 0.24f, 0.34f), fine);
-                    c = Color.Lerp(sea, c, Smooth(0, 0.015f, coast));
-                    c = Color.Lerp(new Color(0.75f, 0.72f, 0.6f), c, Smooth(0, 0.012f, Mathf.Abs(coast - 0.004f)));
-                    c.a = 1;
-                    return c;
-                }, false, false);
-                return sprites["map"] = Sprite.Create(t, new Rect(0, 0, 512, 512), new Vector2(0.5f, 0.5f));
-            }
-        }
 
         // ---------------- interface ----------------
 
@@ -193,174 +98,95 @@ namespace RuneTrap
             return Mathf.Max(Mathf.Max(x, y) - half, (x + y - (2 * half - cut)) * 0.7071f);
         }
 
-        public static Sprite PanelSprite { get { return Slice("panel", 64, 20, (x, y) => { float d = Cut(x, y, 0.97f, 0.3f); Color c = Color.Lerp(new Color(0.93f, 0.95f, 1f), Color.white, (y + 1) / 2); c *= 0.94f; c.a = Smooth(0.02f, -0.02f, d); return c; }); } }
-        // Only the border, with small corner studs.
-        public static Sprite FrameSprite
-        {
-            get
-            {
-                return Slice("frame", 64, 20, (x, y) =>
-                {
-                    float d = Cut(x, y, 0.95f, 0.3f), line = Smooth(0.05f, 0.02f, Mathf.Abs(d + 0.03f)), thin = Smooth(0.03f, 0.01f, Mathf.Abs(d + 0.15f)) * 0.35f;
-                    float stud = Smooth(0.09f, 0.05f, Mathf.Abs(Mathf.Abs(x) - 0.78f) + Mathf.Abs(Mathf.Abs(y) - 0.78f));
-                    return White(Mathf.Max(line, Mathf.Max(thin, stud)));
-                });
-            }
-        }
-        public static Sprite ButtonSprite
-        {
-            get
-            {
-                return Slice("button", 64, 20, (x, y) =>
-                {
-                    float d = Cut(x, y, 0.95f, 0.34f), l = Mathf.Lerp(0.74f, 1.02f, Smooth(-0.9f, 0.5f, y));
-                    if (d > -0.09f) l *= y > 0 ? 1.18f : 0.62f;
-                    return new Color(Mathf.Clamp01(l), Mathf.Clamp01(l), Mathf.Clamp01(l), Smooth(0.02f, -0.02f, d));
-                });
-            }
-        }
+        // Dark plate with one cut corner, like the lid of an ammunition box.
+        static float Plate(float x, float y, float half, float cut) { float d = Mathf.Max(Mathf.Abs(x), Mathf.Abs(y)) - half; return Mathf.Max(d, (x + y - (2 * half - cut)) * 0.7071f, (-x - y - (2 * half - cut)) * 0.7071f); }
+        public static Sprite PanelSprite { get { return Slice("panel", 64, 20, (x, y) => { float d = Plate(x, y, 0.98f, 0.34f), l = 0.92f + 0.08f * (y + 1) / 2; return new Color(l, l, l, Smooth(0.02f, -0.02f, d)); }); } }
+        public static Sprite FrameSprite { get { return Slice("frame", 64, 20, (x, y) => { float d = Plate(x, y, 0.98f, 0.34f); return White(Smooth(0.02f, -0.01f, d) * Smooth(-0.1f, -0.05f, d)); }); } }
+        public static Sprite ButtonSprite { get { return Slice("button", 64, 20, (x, y) => { float d = Plate(x, y, 0.98f, 0.34f), l = Mathf.Lerp(0.78f, 1.02f, Smooth(-1, 0.6f, y)); if (d > -0.07f) l *= y > 0 ? 1.15f : 0.7f; l = Mathf.Clamp01(l); return new Color(l, l, l, Smooth(0.02f, -0.02f, d)); }); } }
+        // One slanted piece of a health bar.
+        public static Sprite Segment { get { return Slice("segment", 64, 0, (x, y) => { float k = x - y * 0.32f, d = Mathf.Max(Mathf.Abs(k) - 0.60f, Mathf.Abs(y) - 0.96f), l = 0.78f + 0.26f * Smooth(-0.6f, 0.7f, y); return new Color(l, l, l, Smooth(0.03f, -0.03f, d)); }); } }
+        public static Sprite Slant { get { return Slice("slant", 128, 0, (x, y) => { float k = x - y * 0.12f; return White(Smooth(0.02f, -0.01f, Mathf.Max(Mathf.Abs(k) - 0.86f, Mathf.Abs(y) - 0.97f))); }); } }
+        public static Sprite Square { get { return Slice("square", 8, 0, (x, y) => Color.white); } }
         public static Sprite Disc { get { return Slice("disc", 128, 0, (x, y) => White((1 - Len(x, y)) * 50)); } }
         public static Sprite Hoop { get { return Slice("hoop", 128, 0, (x, y) => { float r = Len(x, y); return White(Mathf.Min((1 - r) * 50, (r - 0.87f) * 50)); }); } }
         // A quarter of a ring at the top: shows where a hit came from.
         public static Sprite HurtArc { get { return Slice("arc", 256, 0, (x, y) => { float r = Len(x, y), a = Mathf.Abs(Mathf.Atan2(x, y)); return White(Smooth(0.8f, 0.9f, r) * Smooth(1, 0.94f, r) * Smooth(0.42f, 0.1f, a)); }); } }
         public static Sprite Glow { get { return Slice("glow", 64, 0, (x, y) => { float a = Mathf.Clamp01(1 - Len(x, y)); return White(a * a); }); } }
         public static Sprite Fade { get { return Slice("fade", 32, 0, (x, y) => White((y + 1) / 2)); } }
+        public static Sprite FadeX { get { return Slice("fadex", 32, 0, (x, y) => White((x + 1) / 2)); } }
         public static Sprite BarSprite { get { return Slice("bar", 32, 10, (x, y) => { float d = Cut(x, y, 0.95f, 0.5f), l = 0.82f + 0.2f * Smooth(-0.2f, 0.6f, y); return new Color(l, l, l, Smooth(0.04f, -0.04f, d)); }); } }
-        public static Sprite Star { get { return Icon("star"); } }
-
-        // ---------------- icons ----------------
-        // Every icon is a small drawing made of a few shapes. They stay sharp at any size a phone needs.
-
-        static float Box(float x, float y, float w, float h) { return Mathf.Max(Mathf.Abs(x) - w, Mathf.Abs(y) - h); }
-        static float Seg(float x, float y, float ax, float ay, float bx, float by, float r)
+        // Dark edges of the screen.
+        public static Sprite Vignette { get { return Slice("vignette", 128, 0, (x, y) => White(Smooth(0.55f, 1.35f, Len(x * 1.05f, y * 1.05f)))); } }
+        // What a sniper sees: a clear circle, black around it, thin lines with marks for the distance.
+        public static Sprite ScopeLens
         {
-            float px = x - ax, py = y - ay, dx = bx - ax, dy = by - ay, t = Mathf.Clamp01((px * dx + py * dy) / (dx * dx + dy * dy));
-            return Len(px - dx * t, py - dy * t) - r;
-        }
-        static float Arc(float x, float y, float radius, float r) { return Mathf.Abs(Len(x, y) - radius) - r; }
-        static float Min(params float[] v) { return Mathf.Min(v); }
-        static float Poly(float x, float y, params float[] p)      // convex shape, points clockwise
-        {
-            float d = -9;
-            for (int i = 0; i < p.Length; i += 2)
+            get
             {
-                int j = (i + 2) % p.Length;
-                float ex = p[j] - p[i], ey = p[j + 1] - p[i + 1], l = Len(ex, ey);
-                d = Mathf.Max(d, (-(x - p[i]) * ey + (y - p[i + 1]) * ex) / l);
-            }
-            return d;
-        }
-        static float Drop(float x, float y, float cx, float cy, float s)
-        {
-            x = (x - cx) / s; y = (y - cy) / s;
-            float w = y > 0 ? 0.6f * (1 - Smooth(0, 1.3f, y)) : Mathf.Sqrt(Mathf.Max(0, 0.36f - y * y * 0.9f));
-            return (Mathf.Abs(x) - w) * s + (y < -0.66f ? 0.2f : 0);
-        }
-        static float StarAt(float x, float y, float cx, float cy, float s, int n = 5, float inner = 0.45f)
-        {
-            x -= cx; y -= cy;
-            float a = Mathf.Repeat(Mathf.Atan2(x, y) / (Mathf.PI * 2) * n, 1), t = Mathf.Abs(a - 0.5f) * 2;
-            return Len(x, y) - s * Mathf.Lerp(inner, 1, t * t * 0.6f + t * 0.4f);
-        }
-
-        public static Sprite Icon(string name) { return Slice("i." + name, 96, 0, (x, y) => White(-Draw(name, x, y) * 45 + 0.5f)); }
-
-        static float Draw(string n, float x, float y)
-        {
-            switch (n)
-            {
-                case "star": return StarAt(x, y, 0, -0.05f, 0.9f);
-                case "gold": return Mathf.Min(Mathf.Max(Len(x, y) - 0.85f, 0.7f - Len(x, y)), StarAt(x, y, 0, 0, 0.5f, 4, 0.35f));
-                case "runes": return Mathf.Max(Poly(x, y, 0, 0.9f, 0.6f, 0.2f, 0, -0.9f, -0.6f, 0.2f), -Seg(x, y, 0, 0.45f, 0, -0.5f, 0.06f), -Seg(x, y, -0.25f, 0.25f, 0.25f, -0.05f, 0.05f));
-                case "iron": return Mathf.Min(Poly(x, y, -0.5f, 0.1f, 0.5f, 0.1f, 0.8f, -0.55f, -0.8f, -0.55f), Poly(x, y, -0.25f, 0.6f, 0.3f, 0.6f, 0.5f, 0.18f, -0.45f, 0.18f));
-                case "dust": return Min(StarAt(x, y, -0.3f, 0.2f, 0.55f, 4, 0.25f), StarAt(x, y, 0.45f, 0.5f, 0.35f, 4, 0.25f), StarAt(x, y, 0.4f, -0.45f, 0.45f, 4, 0.25f));
-                case "threads": return Min(Box(x, y - 0.65f, 0.55f, 0.12f), Box(x, y + 0.65f, 0.55f, 0.12f), Mathf.Max(Box(x, y, 0.35f, 0.5f), 0.05f - Mathf.Abs(Mathf.Repeat(y * 4 + x, 1) - 0.5f) * 0.4f));
-                case "gear": { float a = Mathf.Atan2(y, x); return Mathf.Max(Len(x, y) - (Mathf.Repeat(a / (Mathf.PI * 2) * 8, 1) < 0.5f ? 0.88f : 0.66f), 0.3f - Len(x, y)); }
-                case "bell": return Min(Mathf.Max(Len(x, y - 0.1f) - 0.52f, -y + 0.05f), Mathf.Max(Mathf.Abs(x) - 0.52f - Mathf.Max(0, -y - 0.1f) * 0.45f, Mathf.Abs(y + 0.2f) - 0.3f), Len(x, y + 0.65f) - 0.17f, Len(x, y - 0.7f) - 0.12f);
-                case "world": return Min(Arc(x, y, 0.8f, 0.07f), Mathf.Max(Mathf.Abs(Len(x * 2.2f, y) - 0.8f) * 0.5f - 0.05f, Len(x, y) - 0.8f), Mathf.Max(Mathf.Abs(y) - 0.05f, Mathf.Abs(x) - 0.8f));
-                case "arena": return Min(Seg(x, y, -0.65f, -0.65f, 0.65f, 0.7f, 0.08f), Seg(x, y, 0.65f, -0.65f, -0.65f, 0.7f, 0.08f), Seg(x, y, -0.7f, -0.25f, -0.25f, -0.7f, 0.07f), Seg(x, y, 0.7f, -0.25f, 0.25f, -0.7f, 0.07f));
-                case "hero": return Mathf.Min(Len(x, y - 0.4f) - 0.36f, Mathf.Max(Len(x, y + 0.85f) - 0.78f, -y - 0.85f));
-                case "rank": return Min(Box(x, y + 0.35f, 0.2f, 0.45f), Box(x + 0.5f, y + 0.5f, 0.2f, 0.3f), Box(x - 0.5f, y + 0.58f, 0.2f, 0.22f), StarAt(x, y, 0, 0.5f, 0.4f));
-                case "shop": return Mathf.Min(Mathf.Max(Box(x, y + 0.25f, 0.62f + y * 0.1f, 0.5f), -StarAt(x, y, 0, -0.25f, 0.26f, 4, 0.4f)), Mathf.Max(Arc(x, y - 0.25f, 0.34f, 0.07f), -(y - 0.25f)));
-                case "back": return Mathf.Min(Seg(x, y, -0.45f, 0, 0.3f, 0.6f, 0.12f), Seg(x, y, -0.45f, 0, 0.3f, -0.6f, 0.12f));
-                case "next": return Draw("back", -x, y);
-                case "lock": return Mathf.Min(Mathf.Max(Box(x, y + 0.3f, 0.55f, 0.42f), 0.12f - Len(x, y + 0.25f)), Mathf.Max(Arc(x, y - 0.12f, 0.36f, 0.09f), -(y - 0.05f)));
-                case "check": return Mathf.Min(Seg(x, y, -0.55f, -0.05f, -0.15f, -0.5f, 0.13f), Seg(x, y, -0.15f, -0.5f, 0.6f, 0.5f, 0.13f));
-                case "cross": return Mathf.Min(Seg(x, y, -0.5f, -0.5f, 0.5f, 0.5f, 0.13f), Seg(x, y, -0.5f, 0.5f, 0.5f, -0.5f, 0.13f));
-                case "gift": return Min(Mathf.Max(Box(x, y + 0.3f, 0.6f, 0.45f), 0.08f - Mathf.Abs(x)), Mathf.Max(Box(x, y - 0.27f, 0.7f, 0.14f), 0.08f - Mathf.Abs(x)), Arc(x + 0.25f, y - 0.58f, 0.2f, 0.06f), Arc(x - 0.25f, y - 0.58f, 0.2f, 0.06f));
-                case "skull": return Mathf.Min(Mathf.Max(Len(x, y - 0.15f) - 0.65f, 0.17f - Len(x - 0.26f, y - 0.1f), 0.17f - Len(x + 0.26f, y - 0.1f), 0.07f - Len(x, y + 0.2f)), Mathf.Max(Box(x, y + 0.6f, 0.34f, 0.2f), 0.035f - Mathf.Abs(Mathf.Repeat(x * 4 + 0.5f, 1) - 0.5f) / 4));
-                case "flag": return Mathf.Min(Seg(x, y, -0.5f, -0.85f, -0.5f, 0.85f, 0.07f), Poly(x, y, -0.45f, 0.8f, 0.7f, 0.45f, -0.45f, 0.05f));
-                case "reload": return Min(Mathf.Max(Arc(x, y, 0.6f, 0.09f), x > 0.05f && y > 0.1f ? 0.2f : -1), Poly(x, y, 0.02f, 0.95f, 0.5f, 0.6f, 0.02f, 0.25f));
-                case "pointer": return Poly(x, y, -0.6f, 0.7f, 0.9f, 0, -0.6f, -0.7f);
-                case "swap": return Min(Seg(x, y, -0.6f, 0.3f, 0.35f, 0.3f, 0.09f), Poly(x, y, 0.3f, 0.65f, 0.8f, 0.3f, 0.3f, -0.05f), Seg(x, y, 0.6f, -0.35f, -0.35f, -0.35f, 0.09f), Poly(x, y, -0.3f, 0f, -0.3f, -0.7f, -0.8f, -0.35f));
-                case "bullet": return Mathf.Min(Mathf.Max(Box(x, y + 0.1f, 0.26f, 0.45f), 0.03f - Mathf.Abs(y + 0.35f)), Mathf.Max(Len(x * 1.25f, (y - 0.32f) * 0.62f) - 0.32f, 0.3f - y));
-                case "health": return Mathf.Min(Box(x, y, 0.24f, 0.72f), Box(x, y, 0.72f, 0.24f));
-                case "bot": return Mathf.Min(Mathf.Max(Box(x, y + 0.15f, 0.6f, 0.5f), 0.14f - Len(x - 0.27f, y + 0.05f), 0.14f - Len(x + 0.27f, y + 0.05f), -Box(x, y + 0.42f, 0.28f, 0.05f)), Mathf.Min(Seg(x, y, 0, 0.35f, 0, 0.65f, 0.05f), Len(x, y - 0.75f) - 0.13f));
-                case "eye": return Mathf.Min(Mathf.Max(Mathf.Abs(Mathf.Max(Len(x, y + 0.55f) - 0.95f, Len(x, y - 0.55f) - 0.95f)) - 0.07f, -9), Mathf.Min(Len(x, y) - 0.2f, Seg(x, y, -0.6f, -0.65f, 0.6f, 0.65f, 0.07f)));
-                case "people": return Mathf.Min(Draw("hero", (x + 0.35f) * 1.5f, y * 1.3f) / 1.5f, Draw("hero", (x - 0.42f) * 1.8f, (y + 0.1f) * 1.6f) / 1.8f);
-                case "signal": return Min(Len(x, y + 0.6f) - 0.14f, Mathf.Max(Arc(x, y + 0.6f, 0.5f, 0.08f), Mathf.Abs(x) - (y + 0.6f)), Mathf.Max(Arc(x, y + 0.6f, 0.9f, 0.08f), Mathf.Abs(x) - (y + 0.6f)), Mathf.Max(Arc(x, y + 0.6f, 1.3f, 0.08f), Mathf.Abs(x) - (y + 0.6f)));
-                case "pause": return Mathf.Min(Box(x - 0.3f, y, 0.14f, 0.55f), Box(x + 0.3f, y, 0.14f, 0.55f));
-                case "crown": return Min(Poly(x, y, -0.75f, 0.5f, -0.3f, -0.3f, -0.6f, -0.35f), Poly(x, y, 0.75f, 0.5f, 0.6f, -0.35f, 0.3f, -0.3f), Poly(x, y, 0, 0.75f, 0.4f, -0.35f, -0.4f, -0.35f), Box(x, y + 0.5f, 0.62f, 0.14f));
-
-                // equipment
-                case "Weapon": return Min(Poly(x, y, 0.75f, 0.85f, 0.8f, 0.6f, -0.2f, -0.4f, -0.4f, -0.2f), Seg(x, y, -0.6f, -0.05f, -0.05f, -0.6f, 0.08f), Seg(x, y, -0.3f, -0.3f, -0.7f, -0.7f, 0.1f));
-                case "Helmet": return Mathf.Max(Mathf.Min(Mathf.Max(Len(x, y) - 0.7f, -y), Box(x, y + 0.3f, 0.7f, 0.35f)), -Box(x, y + 0.12f, 0.45f, 0.1f), -Box(x, y + 0.45f, 0.08f, 0.3f));
-                case "Armor": return Mathf.Max(Min(Poly(x, y, -0.45f, 0.7f, 0.45f, 0.7f, 0.4f, -0.75f, -0.4f, -0.75f), Len(x - 0.6f, y - 0.5f) - 0.27f, Len(x + 0.6f, y - 0.5f) - 0.27f), 0.24f - Len(x, y - 0.75f), 0.03f - Mathf.Abs(x));
-                case "Boots": return Mathf.Min(Box(x + 0.15f, y - 0.2f, 0.27f, 0.6f), Mathf.Max(Box(x - 0.1f, y + 0.55f, 0.58f, 0.25f), Len(x + 0.2f, y + 0.9f) - 0.95f));
-                case "Ring": return Mathf.Min(Arc(x, y + 0.2f, 0.5f, 0.1f), Poly(x, y, 0, 0.85f, 0.3f, 0.55f, 0, 0.2f, -0.3f, 0.55f));
-                case "Amulet": return Mathf.Min(Mathf.Max(Arc(x, y - 0.35f, 0.55f, 0.06f), -(y - 0.15f)), Poly(x, y, 0, 0.15f, 0.35f, -0.25f, 0, -0.8f, -0.35f, -0.25f));
-                case "Relic": return Draw("bell", x, y);
-
-                // vocations
-                case "Guardian": return Mathf.Max(Mathf.Min(Box(x, y - 0.25f, 0.62f, 0.55f), Poly(x, y, -0.62f, -0.28f, 0.62f, -0.28f, 0, -0.9f)), 0.05f - Mathf.Abs(x));
-                case "Hunter": return Min(Mathf.Max(Arc(x + 0.45f, y, 0.85f, 0.07f), -(x - 0.05f)), Seg(x, y, 0.05f, 0.7f, 0.05f, -0.7f, 0.03f), Seg(x, y, -0.75f, 0, 0.8f, 0, 0.05f), Poly(x, y, 0.55f, 0.2f, 0.92f, 0, 0.55f, -0.2f));
-                case "Flamecaller": return Mathf.Max(Drop(x, y, 0, -0.2f, 1), -Drop(x, y, 0, -0.42f, 0.5f));
-                case "Shaman": return Min(Drop(x, y, 0, 0, 0.55f), Mathf.Max(Arc(x, y, 0.8f, 0.06f), -Mathf.Sin(Mathf.Atan2(y, x) * 3) * 0.3f));
-
-                // spells
-                case "Charge": return Min(Poly(x, y, 0.1f, 0.6f, 0.85f, 0, 0.1f, -0.6f), Seg(x, y, -0.8f, 0.3f, -0.05f, 0.3f, 0.07f), Seg(x, y, -0.6f, 0, 0, 0, 0.07f), Seg(x, y, -0.8f, -0.3f, -0.05f, -0.3f, 0.07f));
-                case "Whirl": { float a = Mathf.Atan2(y, x), r = Len(x, y); return Mathf.Abs(Mathf.Repeat(a / (Mathf.PI * 2) * 3 + r * 1.1f, 1) - 0.5f) * r * 1.4f - 0.17f * (1.1f - r) + (r > 0.92f ? 1 : 0); }
-                case "Shield Up": return Draw("Guardian", x, y);
-                case "Shield Bash": return Min(Draw("Guardian", (x + 0.3f) * 1.45f, y * 1.45f), Seg(x, y, 0.4f, 0.4f, 0.8f, 0.65f, 0.07f), Seg(x, y, 0.45f, 0, 0.9f, 0, 0.07f), Seg(x, y, 0.4f, -0.4f, 0.8f, -0.65f, 0.07f));
-                case "Iron Hook": return Min(Seg(x, y, -0.8f, 0.8f, 0.1f, -0.1f, 0.06f), Mathf.Max(Arc(x - 0.2f, y + 0.4f, 0.4f, 0.09f), -0.2f + (y + 0.4f - (x - 0.2f)) * -0.5f), Poly(x, y, 0.45f, 0.1f, 0.8f, -0.25f, 0.5f, -0.35f));
-                case "Counterguard": return Min(Mathf.Max(Arc(x, y, 0.65f, 0.09f), -x * 0.8f - y * 0.2f), Poly(x, y, -0.2f, 0.95f, 0.25f, 0.68f, -0.2f, 0.4f), Draw("Guardian", (x + 0.1f) * 2.2f, y * 2.2f) / 2.2f);
-                case "Citadel": return Min(Box(x, y + 0.35f, 0.6f, 0.4f), Box(x + 0.5f, y - 0.2f, 0.17f, 0.35f), Box(x - 0.5f, y - 0.2f, 0.17f, 0.35f), Box(x, y - 0.35f, 0.17f, 0.45f));
-                case "Triple Shot": return Min(Arrow(x, y, 0), Arrow(x, y, 0.5f), Arrow(x, y, -0.5f));
-                case "Roll": return Min(Mathf.Max(Arc(x, y, 0.6f, 0.1f), x - y > 0.35f ? 0.2f : -1), Poly(x, y, 0.35f, 0.15f, 0.95f, 0.15f, 0.62f, -0.35f), Len(x, y) - 0.2f);
-                case "Dodge": return Min(Seg(x, y, -0.1f, 0.6f, 0.5f, 0, 0.1f), Seg(x, y, 0.5f, 0, -0.1f, -0.6f, 0.1f), Seg(x, y, -0.6f, 0.6f, 0, 0, 0.1f), Seg(x, y, 0, 0, -0.6f, -0.6f, 0.1f));
-                case "Snare": { float a = Mathf.Repeat(Mathf.Atan2(y, x) / (Mathf.PI * 2) * 10, 1); return Mathf.Min(Arc(x, y, 0.75f, 0.07f), Mathf.Max(Mathf.Abs(Len(x, y) - 0.6f) - 0.16f, Mathf.Abs(a - 0.5f) * 0.5f - (Len(x, y) - 0.42f) * 0.6f)); }
-                case "Piercing Arrow": return Min(Arrow(x, y, 0), Mathf.Max(Arc(x - 0.1f, y, 0.42f, 0.05f), 0.12f - Mathf.Abs(y)));
-                case "Hunter's Mark": return Min(Arc(x, y, 0.6f, 0.07f), Len(x, y) - 0.14f, Mathf.Max(Box(x, y, 0.05f, 0.9f), 0.4f - Mathf.Abs(y)), Mathf.Max(Box(x, y, 0.9f, 0.05f), 0.4f - Mathf.Abs(x)));
-                case "Arrow Volley": return Min(Arrow(-y + 0.05f, (x + 0.45f) * 1.5f, 0), Arrow(-y, x * 1.5f, 0), Arrow(-y + 0.05f, (x - 0.45f) * 1.5f, 0));
-                case "Falcon Dive": return Min(Poly(x, y, 0, 0.35f, 0.18f, -0.2f, 0, -0.85f, -0.18f, -0.2f), Poly(x, y, 0.08f, 0.2f, 0.95f, 0.75f, 0.45f, -0.15f, 0.1f, -0.2f), Poly(x, y, -0.08f, 0.2f, -0.1f, -0.2f, -0.45f, -0.15f, -0.95f, 0.75f));
-                case "Fireball": return Mathf.Min(Mathf.Max(Len(x - 0.25f, y + 0.25f) - 0.5f, 0.22f - Len(x - 0.3f, y + 0.3f)), Min(Poly(x, y, -0.9f, 0.9f, 0.3f, 0.25f, -0.2f, -0.2f), Poly(x, y, -0.35f, 0.95f, 0.65f, 0.05f, 0.1f, 0)));
-                case "Meteor": return Min(Len(x - 0.05f, y + 0.1f) - 0.38f, Seg(x, y, 0.35f, 0.3f, 0.8f, 0.8f, 0.09f), Seg(x, y, 0.05f, 0.4f, 0.35f, 0.85f, 0.06f), Seg(x, y, 0.45f, 0, 0.85f, 0.35f, 0.06f), Mathf.Abs(Len(x * 0.55f, (y + 0.75f) * 2) - 0.42f) - 0.07f);
-                case "Rune Wall": return Min(Box(x + 0.58f, y + 0.1f, 0.24f, 0.6f), Mathf.Max(Box(x, y - 0.05f, 0.26f, 0.8f), 0.09f - Mathf.Abs(Mathf.Abs(x) + Mathf.Abs(y) - 0.2f)), Box(x - 0.58f, y + 0.1f, 0.24f, 0.6f));
-                case "Cinder Step": return Min(Drop(x, y, 0.45f, 0, 0.6f), Drop(x, y, -0.1f, -0.25f, 0.4f), Drop(x, y, -0.55f, -0.4f, 0.28f));
-                case "Flame Fan": { float a = Mathf.Atan2(x, y + 0.85f), r = Len(x, y + 0.85f); return Mathf.Max(Mathf.Abs(a) - 0.62f, r - 1.55f - 0.12f * Mathf.Sin(a * 15), 0.35f - r, 0.05f - Mathf.Abs(Mathf.Repeat(r * 2.4f, 1) - 0.5f) * 0.3f); }
-                case "Ember Seal": return Min(Arc(x, y, 0.8f, 0.06f), Drop(x, y, 0, -0.15f, 0.62f));
-                case "Solar Collapse": return Mathf.Min(Len(x, y) - 0.36f, StarRays(x, y));
-                case "Heal": return Mathf.Min(Box(x, y, 0.2f, 0.7f), Box(x, y, 0.7f, 0.2f));
-                case "Frost Bolt": { float d = 9; for (int i = 0; i < 3; i++) { float t = i * Mathf.PI / 3, c = Mathf.Cos(t), s = Mathf.Sin(t), u = x * c + y * s, v = Mathf.Abs(-x * s + y * c); d = Min(d, Box(u, v, 0.85f, 0.055f), Mathf.Max(Mathf.Abs(v - (Mathf.Abs(u) - 0.42f)) - 0.07f, v - 0.28f, 0.4f - Mathf.Abs(u))); } return d; }
-                case "Gust": return Min(Mathf.Max(Arc(x - 0.3f, y - 0.35f, 0.3f, 0.07f), -(x - 0.3f) + (y > 0.35f ? -1 : 0)), Seg(x, y, -0.8f, 0.05f, 0.3f, 0.05f, 0.07f), Seg(x, y, -0.6f, -0.25f, 0.75f, -0.25f, 0.07f), Seg(x, y, -0.8f, -0.55f, 0.35f, -0.55f, 0.07f));
-                case "Spirit Totem": return Mathf.Max(Min(Box(x, y + 0.1f, 0.32f, 0.75f), Poly(x, y, 0.3f, 0.4f, 0.85f, 0.85f, 0.3f, 0.05f), Poly(x, y, -0.3f, 0.4f, -0.3f, 0.05f, -0.85f, 0.85f)), 0.09f - Len(Mathf.Abs(x) - 0.14f, y - 0.35f), -Box(x, y + 0.3f, 0.18f, 0.06f));
-                case "Storm Thread": return Mathf.Min(Poly(x, y, 0.15f, 0.95f, 0.45f, 0.95f, 0.1f, 0.05f, -0.45f, 0.05f), Poly(x, y, 0.5f, 0.18f, -0.25f, -0.95f, -0.12f, 0.02f));
-                case "Spirit Link": return Min(Arc(x + 0.38f, y, 0.33f, 0.09f), Arc(x - 0.38f, y, 0.33f, 0.09f), Seg(x, y, -0.25f, 0, 0.25f, 0, 0.07f));
-                case "Ancestral Storm": return Min(Len(x + 0.35f, y - 0.35f) - 0.3f, Len(x - 0.05f, y - 0.5f) - 0.37f, Len(x - 0.45f, y - 0.32f) - 0.28f, Box(x, y - 0.2f, 0.6f, 0.15f), Poly(x, y, 0.02f, -0.05f, 0.3f, -0.05f, -0.05f, -0.9f));
-                default: return Arc(x, y, 0.6f, 0.12f);
+                return Slice("lens", 512, 0, (x, y) =>
+                {
+                    float r = Len(x, y), ax = Mathf.Abs(x), ay = Mathf.Abs(y), black = Smooth(0.93f, 0.965f, r), soft = Smooth(0.72f, 0.95f, r) * 0.55f, m = Mathf.Min(ax, ay), l = Mathf.Max(ax, ay);
+                    float thin = Smooth(0.0045f, 0.002f, m), thick = l > 0.42f ? Smooth(0.014f, 0.011f, m) : 0, mark = y < 0 && ax < 0.03f && Mathf.Abs(Mathf.Repeat(ay * 12, 1) - 0.5f) < 0.03f && ay < 0.42f ? 1 : 0;
+                    return new Color(0, 0, 0, Mathf.Clamp01(Mathf.Max(Mathf.Max(black, soft), Mathf.Max(Mathf.Max(thin, thick), mark))));
+                });
             }
         }
-
-        static float Arrow(float x, float y, float slope)
+        // The plan of a map for the little picture in the corner.
+        public static Sprite Plan(Core.MapDef d)
         {
-            y -= (x + 0.8f) * slope * 0.75f;
-            return Min(Seg(x, y, -0.75f, 0, 0.6f, 0, 0.055f), Poly(x, y, 0.45f, 0.2f, 0.92f, 0, 0.45f, -0.2f));
+            Sprite s; string key = "plan." + d.Id;
+            if (sprites.TryGetValue(key, out s) && s != null) return s;
+            int w = Mathf.RoundToInt(d.HalfX * 2 * 5), h = Mathf.RoundToInt(d.HalfZ * 2 * 5); var px = new Color32[w * h]; var ground = new Color32(96, 108, 118, 150);
+            for (int i = 0; i < px.Length; i++) px[i] = ground;
+            foreach (Core.Ramp r in d.Ramps) Rect(px, w, h, d, r.X0, r.Z0, r.X1, r.Z1, new Color32(140, 150, 158, 200));
+            foreach (bool high in new[] { false, true })
+                foreach (Core.Box b in d.Boxes) if (b.Y1 > 1.7f == high && b.Y0 < 1.6f) Rect(px, w, h, d, b.X0, b.Z0, b.X1, b.Z1, high ? new Color32(214, 222, 228, 235) : new Color32(156, 167, 176, 220));
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { name = key, wrapMode = TextureWrapMode.Clamp }; t.SetPixels32(px); t.Apply(false, true);
+            return sprites[key] = Sprite.Create(t, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f));
+        }
+        static void Rect(Color32[] px, int w, int h, Core.MapDef d, float x0, float z0, float x1, float z1, Color32 c)
+        {
+            int a = Mathf.Clamp(Mathf.RoundToInt((x0 + d.HalfX) * 5), 0, w), b = Mathf.Clamp(Mathf.RoundToInt((x1 + d.HalfX) * 5), 0, w), e = Mathf.Clamp(Mathf.RoundToInt((z0 + d.HalfZ) * 5), 0, h), f = Mathf.Clamp(Mathf.RoundToInt((z1 + d.HalfZ) * 5), 0, h);
+            for (int y = e; y < f; y++) for (int x = a; x < b; x++) px[y * w + x] = c;
         }
 
-        static float StarRays(float x, float y)
+        // ---------------- pictures from files ----------------
+
+        static Sprite File(string path)
         {
-            float a = Mathf.Repeat(Mathf.Atan2(y, x) / (Mathf.PI * 2) * 8, 1), r = Len(x, y);
-            return Mathf.Max(Mathf.Abs(a - 0.5f) * r * 0.75f - 0.09f * (1.4f - r), 0.48f - r, r - 0.92f);
+            Sprite s;
+            if (sprites.TryGetValue(path, out s) && s != null) return s;
+            Texture2D t = Look.Tex(path);
+            return sprites[path] = t == null ? null : Sprite.Create(t, new Rect(0, 0, t.width, t.height), new Vector2(0.5f, 0.5f), 100, 0, SpriteMeshType.FullRect);
+        }
+        public static Sprite Icon(string name) { return File("Icons/" + name); }
+        public static Sprite Weapon(string key) { return File("Pictures/" + key); }
+        public static Sprite Portrait(string key) { return File("Portraits/" + key); }
+        public static Sprite Map(int id) { return File("Maps/" + id); }
+        public static Sprite Item(int cosmetic) { return File("Items/" + cosmetic); }
+
+        // ---------------- crosshairs ----------------
+
+        // 12 to choose from. The four lines of the first ones move apart when the gun gets less exact.
+        public const int Crosshairs = 12;
+        public static Sprite Crosshair(int n)
+        {
+            return Slice("cross." + n, 128, 0, (x, y) =>
+            {
+                float r = Len(x, y), ax = Mathf.Abs(x), ay = Mathf.Abs(y), m = Mathf.Max(ax, ay), k = Mathf.Min(ax, ay), dot = r - 0.05f, d;
+                switch (n)
+                {
+                    case 4: d = Mathf.Min(Mathf.Max(Mathf.Abs(r - 0.7f) - 0.035f, 0.28f - k), dot); break;
+                    case 5: d = Mathf.Min(Mathf.Abs(r - 0.6f) - 0.03f, dot); break;
+                    case 6: d = Mathf.Max(Mathf.Max(m - 0.75f, 0.68f - m), 0.45f - k); d = Mathf.Min(d, dot); break;
+                    case 7: d = Mathf.Min(Mathf.Max(Mathf.Abs(ax - ay) * 0.7071f - 0.035f, Mathf.Max(m - 0.55f, 0.25f - m)), dot); break;
+                    case 8: d = Mathf.Min(Mathf.Abs(ax + ay - 0.62f) * 0.7071f - 0.03f, dot); break;
+                    case 9: d = Mathf.Min(Mathf.Abs(r - 0.72f) - 0.03f, Mathf.Max(k - 0.03f, Mathf.Max(m - 0.72f, 0.45f - m))); break;
+                    case 10: d = Mathf.Min(Mathf.Max(Mathf.Abs(r - 0.62f) - 0.04f, 0.12f - ax), dot); break;
+                    case 11: d = r - 0.1f; break;
+                    default: d = dot; break;
+                }
+                return White(-d * 40 + 0.5f);
+            });
         }
     }
 }

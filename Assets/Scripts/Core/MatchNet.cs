@@ -81,7 +81,7 @@ namespace RuneTrap.Core
                 bool gone = s.Link.Closed || s.GaveUp;
                 if (gone && s.Away == 0) s.Input.Clear();
                 s.Away = gone ? s.Away + Fight.Tick : 0;
-                Match.Fight.Soldiers[s.Index].Input = s.Input.Take();
+                Soldier me = Match.Fight.Soldiers[s.Index]; me.Runs = s.Input.Take(out me.Input, out me.Second);
             }
             Match.Step();
             foreach (Event e in Match.Fight.Events) { if (events.Count < 150) events.Add(e); if (e.Type == What.Kill || e.Type == What.Capture || e.Type == What.Spawn) stats = true; }
@@ -164,6 +164,7 @@ namespace RuneTrap.Core
         readonly float delay;
         readonly List<List<Pose>> tracks = new List<List<Pose>>();
         readonly List<Sent> pending = new List<Sent>();
+        Sent agreed;                        // the last command the server has confirmed, and where it led
         readonly List<Event> heard = new List<Event>();
         ushort number;
         float latest = -1;
@@ -236,6 +237,8 @@ namespace RuneTrap.Core
             // The server's word about the own soldier. Only when the phone was wrong, it starts again from there.
             var known = new Sent(); bool found = false;
             while (pending.Count > 0 && (short)(pending[0].Number - seen) <= 0) { known = pending[0]; found = known.Number == seen; pending.RemoveAt(0); }
+            // While a command is late the server confirms the last one again.
+            if (found) agreed = known; else if (!first && agreed.Number == seen) { known = agreed; found = true; }
             me.Strong = now.Strong; me.Quick = now.Quick; me.Blind = Math.Abs(me.Blind - now.Blind) > 0.3f ? now.Blind : me.Blind;
             bool right = found && !first && lived == me.Alive && (known.Pos - now.Pos).Len2 < 0.0025f && known.Key == Key(now);
             if (right || !me.Alive && !first && !lived) return;
@@ -251,6 +254,7 @@ namespace RuneTrap.Core
                 for (int i = 0; i < pending.Count; i++) { Fight.Drive(me, pending[i].Command); Sent s = pending[i]; s.Pos = me.Pos; s.Key = Key(me); pending[i] = s; }
                 Fight.Events.RemoveRange(n, Fight.Events.Count - n);
             }
+            agreed = new Sent { Number = seen, Pos = now.Pos, Key = Key(now) };
             Slip = was - me.Pos;
             if (first || !lived || Slip.Len > 1.5f) Slip = new V3(0, 0, 0);
             first = false;
@@ -311,7 +315,7 @@ namespace RuneTrap.Core
         {
             Fight.Events.Clear();
             Soldier me = Self;
-            if (Info.State == MatchInfo.Stage.Ready || Info.State == MatchInfo.Stage.Over) { c.X = c.Z = 0; c.Fire = c.Jump = c.Throw = c.Melee = c.Skill = c.Heal = c.Use = false; }
+            if (Info.State == MatchInfo.Stage.Ready || Info.State == MatchInfo.Stage.Over) c = Match.Still(c);
             c.Seen = Clock;
             c = CommandCodec.Rounded(c);
             number++;

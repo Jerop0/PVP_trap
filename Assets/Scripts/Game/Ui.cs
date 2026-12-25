@@ -10,21 +10,22 @@ namespace RuneTrap
     // All sizes are in units of a 720-high landscape screen.
     public class Ui
     {
-        public static readonly Color Back = Look.Rgb(0x101827), Panel = Look.Rgb(0x172338), Raised = Look.Rgb(0x24354D), Gold = Look.Rgb(0xF5C66A), Text = Look.Rgb(0xF4F1E8), Dim = Look.Rgb(0xB5C2D4),
-            Good = Look.Rgb(0x49C891), Bad = Look.Rgb(0xEF625F), Mana = Look.Rgb(0x559CFA), Ink = Look.Rgb(0x241703);
+        public static readonly Color Back = Look.Rgb(0x0C1015), Panel = Look.Rgb(0x141A21), Raised = Look.Rgb(0x212B36), Gold = Look.Rgb(0xFF9D2E), Text = Look.Rgb(0xF2F5F7), Dim = Look.Rgb(0x9FAFBD),
+            Good = Look.Rgb(0x57D27F), Bad = Look.Rgb(0xFF5648), Mana = Look.Rgb(0x4CB4FF), Ink = Look.Rgb(0x1C1204);
 
         public readonly Canvas Canvas;
         public readonly RectTransform Safe;         // inside notches and round corners
         public readonly RectTransform Full;         // the whole screen, for backgrounds
         public Action Click = delegate { };
         static Font heading, body, bold;
+        public static Font Heading { get { return heading; } }
         Rect lastSafe;
         Vector2Int lastSize;
         readonly CanvasScaler scaler;
 
         public Ui()
         {
-            heading = heading ?? Load("Heading");
+            heading = heading ?? Load("Title");
             body = body ?? Load("Body");
             bold = bold ?? Load("BodyBold");
             var g = new GameObject("Interface", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -60,6 +61,8 @@ namespace RuneTrap
             Safe.offsetMin = Safe.offsetMax = Vector2.zero;
         }
 
+        // The mouse is over something that can be pressed.
+        public bool Over { get { return EventSystem.current != null && EventSystem.current.IsPointerOverGameObject(); } }
         public float Width { get { return ((RectTransform)Canvas.transform).rect.width; } }
 
         // ---------------- placing ----------------
@@ -156,7 +159,7 @@ namespace RuneTrap
 
         public Button Button(Transform parent, string s, Style style, Action run, string icon = null, int size = 22)
         {
-            Color back = style == Style.Primary ? Gold : style == Style.Danger ? Bad : style == Style.Normal ? new Color(0.24f, 0.36f, 0.54f) : new Color(0.15f, 0.22f, 0.33f, 0.96f);
+            Color back = style == Style.Primary ? Gold : style == Style.Danger ? Bad : style == Style.Normal ? new Color(0.20f, 0.29f, 0.38f) : new Color(0.11f, 0.15f, 0.19f, 0.96f);
             Color front = style == Style.Primary ? Ink : Text;
             Image i = Image(parent, Art.ButtonSprite, back, true);
             i.name = "Button " + s;
@@ -274,21 +277,6 @@ namespace RuneTrap
             s.fillRect = fill.rectTransform; s.handleRect = knob.rectTransform; s.targetGraphic = knob;
             s.minValue = min; s.maxValue = max; s.value = value;
             s.onValueChanged.AddListener(v => set(v));
-        }
-
-        // A round spell picture.
-        public static RectTransform Spell(Transform parent, string icon, Color c, bool on = true)
-        {
-            RectTransform r = Rect("Spell", parent);
-            Image(r, Art.Disc, on ? new Color(c.r * 0.32f, c.g * 0.32f, c.b * 0.36f, 1) : new Color(0.12f, 0.14f, 0.19f));
-            Fill(Icon(r, icon, on ? Color.Lerp(c, Color.white, 0.35f) : new Color(0.45f, 0.48f, 0.55f)), 14, 14, 14, 14);
-            Image(r, Art.Hoop, on ? c : new Color(0.3f, 0.33f, 0.4f));
-            return r;
-        }
-
-        public static void Stars(Transform parent, int bits, float size)
-        {
-            for (int i = 0; i < 3; i++) At(Icon(parent, "star", (bits & (1 << i)) != 0 ? Gold : new Color(0.25f, 0.32f, 0.43f)), 0, 0.5f, i * (size + 3), 0, size, size);
         }
 
         public static string Time(float s) { return (int)s / 60 + ":" + ((int)s % 60).ToString("00"); }

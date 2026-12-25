@@ -20,26 +20,25 @@ namespace RuneTrap
             return s;
         }
 
-        public static Material Lit(Color color, Texture texture = null)
-        {
-            return new Material(Get("Toon", "Standard")) { color = color, mainTexture = texture };
-        }
+        // Ground, walls and everything built in code.
+        public static Material Lit(Color color, Texture texture = null) { return new Material(Get("World", "Diffuse")) { color = color, mainTexture = texture }; }
+        public static Material Sky(Color color, Texture texture = null) { return new Material(Get("Sky", "Sprites/Default")) { color = color, mainTexture = texture }; }
 
-        public static Material Grass() { return new Material(Get("Grass", "Standard")); }
+        // A soldier or a weapon with its outfit or skin. own: the pattern comes from the uniform itself.
+        public static Material Paint(Texture texture, Core.Cosmetic c, bool own, float low = 0.02f, float high = 0.35f)
+        {
+            var m = new Material(Get("Paint", "Diffuse")) { color = Color.white, mainTexture = texture };
+            m.SetTexture("_Noise", Art.Camo);
+            m.SetFloat("_Style", c != null ? c.Style : 0); m.SetFloat("_Own", own ? 1 : 0); m.SetFloat("_Low", low); m.SetFloat("_High", high); m.SetFloat("_Gloss", own ? 0.1f : 0.45f); m.SetFloat("_Scale", c != null ? c.Scale : 1);
+            if (c != null && c.Style > 0) { m.SetColor("_A", Rgb(c.A)); m.SetColor("_B", Rgb(c.B)); m.SetColor("_C", Rgb(c.C)); }
+            return m;
+        }
 
         // Adds light: fire, magic, sparks.
         public static Material Glow(Color color, Texture texture = null) { return new Material(Get("FxAdd", "Sprites/Default")) { color = color, mainTexture = texture }; }
         // Normal see-through: smoke, dust, shadows, marks on the ground.
         public static Material Clear(Color color, Texture texture = null) { return new Material(Get("FxAlpha", "Sprites/Default")) { color = color, mainTexture = texture }; }
         public static Material Telegraph(Color color) { return new Material(Get("Telegraph", "Sprites/Default")) { color = color }; }
-        public static Material Flow(Color dark, Color hot, float speed)
-        {
-            var m = new Material(Get("Flow", "Sprites/Default")) { color = dark, mainTexture = Art.Noise };
-            m.SetColor("_Hot", hot);
-            m.SetFloat("_Speed", speed);
-            return m;
-        }
-
         public static GameObject Shape(PrimitiveType type, Vector3 pos, Vector3 size, Material mat, Transform parent = null)
         {
             GameObject g = GameObject.CreatePrimitive(type);
@@ -90,19 +89,9 @@ namespace RuneTrap
             }
         }
 
-        // Loads Assets/Resources/Models/<name>.fbx and paints it with one texture. Returns null if missing.
-        public static GameObject Model(string name, Material mat, Transform parent)
-        {
-            var prefab = string.IsNullOrEmpty(name) ? null : Resources.Load<GameObject>("Models/" + name);
-            if (prefab == null) return null;
-            GameObject g = Object.Instantiate(prefab, parent, false);
-            foreach (Renderer r in g.GetComponentsInChildren<Renderer>(true)) r.sharedMaterial = mat;
-            return g;
-        }
-
         public static Color Rgb(uint c, float a = 1) { return new Color(((c >> 16) & 255) / 255f, ((c >> 8) & 255) / 255f, (c & 255) / 255f, a); }
 
-        public static Texture2D Tex(string name) { return Resources.Load<Texture2D>("Models/" + name); }
+        public static Texture2D Tex(string path) { return Resources.Load<Texture2D>(path); }
 
         // Objects made in code keep their meshes and materials until told otherwise.
         public static void Remove(GameObject g, bool materials)

@@ -74,11 +74,12 @@ namespace RuneTrap.Core
             new Weapon { Key = "molotov", Name = "Molotov", Text = "Fire on the ground. Nobody passes.", Kind = Kind.Throw, Damage = 22, Magazine = 1, Full = 3.2f, Price = 900, Level = 6 },
         };
 
-        static Weapons() { for (int i = 0; i < All.Length; i++) All[i].Id = i; }
+        // First the numbers, then everything that looks them up.
+        static Weapons() { for (int i = 0; i < All.Length; i++) All[i].Id = i; Starter = new[] { IdOf("ak47"), IdOf("m9"), IdOf("knife"), IdOf("frag") }; }
         public static Weapon Get(int id) { return id >= 0 && id < All.Length ? All[id] : null; }
         public static Weapon Get(string key) { foreach (Weapon w in All) if (w.Key == key) return w; return null; }
         public static int IdOf(string key) { Weapon w = Get(key); return w != null ? w.Id : -1; }
-        public static readonly int[] Starter = { IdOf("ak47"), IdOf("m9"), IdOf("knife"), IdOf("frag") };
+        public static readonly int[] Starter;
         public static bool Fits(int id, int slot) { Weapon w = Get(id); return w != null && w.Slot == slot; }
     }
 

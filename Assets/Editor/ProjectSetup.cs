@@ -7,23 +7,28 @@ using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 
-// Prepares the project by itself (model import, materials, scene) and builds the Android app.
-public class ModelRules : AssetPostprocessor
+// How pictures are stored: small for the phone, smooth at a distance, without hidden changes by Unity.
+public class PictureRules : AssetPostprocessor
 {
-    void OnPreprocessModel()
+    void OnPreprocessTexture()
     {
-        if (!assetPath.Contains("Resources/Models")) return;
-        var m = (ModelImporter)assetImporter;
-        string file = Path.GetFileNameWithoutExtension(assetPath);
-        bool hero = Enum.GetNames(typeof(RuneTrap.Core.ClassId)).Contains(file) || file.StartsWith("Skeleton_");
-        m.materialImportMode = ModelImporterMaterialImportMode.None;
-        m.animationType = hero ? ModelImporterAnimationType.Legacy : ModelImporterAnimationType.None;
-        m.importAnimation = hero;
-        m.importCameras = m.importLights = false;
-        m.isReadable = hero;        // the parts of a character are joined into one mesh when the game starts
+        if (!assetPath.StartsWith("Assets/Resources/")) return;
+        var t = (TextureImporter)assetImporter;
+        bool world = assetPath.Contains("/World/"), model = assetPath.Contains("/Men/") || assetPath.Contains("/Weapons/");
+        t.textureType = TextureImporterType.Default;
+        t.sRGBTexture = true;
+        t.npotScale = TextureImporterNPOTScale.None;
+        t.mipmapEnabled = true;
+        t.alphaIsTransparency = !world && !model;
+        t.wrapMode = world ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
+        t.filterMode = FilterMode.Trilinear;
+        t.anisoLevel = world ? 6 : model ? 2 : 1;
+        t.maxTextureSize = 2048;
+        t.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = 2048, format = world || model ? TextureImporterFormat.ASTC_6x6 : TextureImporterFormat.ASTC_5x5 });
     }
 }
 
+// Prepares the project by itself (scene, input, picture settings) and builds the Android app.
 [InitializeOnLoad]
 public static class ProjectSetup
 {
@@ -40,14 +45,15 @@ public static class ProjectSetup
         if (EditorApplication.isPlayingOrWillChangePlaymode) return;
         // All colours are chosen for linear light. Never leave this to the default of the Unity version.
         if (PlayerSettings.colorSpace != ColorSpace.Linear) PlayerSettings.colorSpace = ColorSpace.Linear;
-        // If a model was imported before ModelRules was ready, import it again.
-        foreach (string guid in AssetDatabase.FindAssets("t:Model", new[] { "Assets/Resources/Models" }))
+        // A picture that was imported before PictureRules was ready is imported again.
+        foreach (string guid in AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/Resources" }))
         {
-            string model = AssetDatabase.GUIDToAssetPath(guid);
-            var importer = AssetImporter.GetAtPath(model) as ModelImporter;
-            if (importer != null && importer.materialImportMode != ModelImporterMaterialImportMode.None)
-                AssetDatabase.ImportAsset(model, ImportAssetOptions.ForceUpdate);
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (importer != null && importer.filterMode != FilterMode.Trilinear) AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
         }
+        KeepFog();
+        AddAxes();
         if (!File.Exists(ScenePath))
         {
             // Never replace a saved scene that is open: during a test run it holds Unity's test controller, and without
@@ -75,7 +81,39 @@ public static class ProjectSetup
         AssetDatabase.SaveAssets();
     }
 
-    // Where the online server is. Comes from GitHub repository variables, never from the source code. Empty = offline game.
+    // The maps switch on fog when the game runs. Without this Unity would throw the fog out of the shaders.
+    static void KeepFog()
+    {
+        var all = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset");
+        if (all.Length == 0) return;
+        var so = new SerializedObject(all[0]);
+        Action<string, int> set = (name, v) => { var p = so.FindProperty(name); if (p == null) return; if (p.propertyType == SerializedPropertyType.Boolean) p.boolValue = v != 0; else p.intValue = v; };
+        set("m_FogStripping", 1); set("m_FogKeepLinear", 1); set("m_FogKeepExp", 0); set("m_FogKeepExp2", 0);
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    // Sticks and triggers of Xbox, PlayStation and other controllers. Some phones report the triggers on other axes, so there are two entries.
+    static void AddAxes()
+    {
+        var all = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/InputManager.asset");
+        if (all.Length == 0) return;
+        var so = new SerializedObject(all[0]);
+        SerializedProperty axes = so.FindProperty("m_Axes");
+        if (axes == null) return;
+        for (int i = 0; i < axes.arraySize; i++) if (axes.GetArrayElementAtIndex(i).FindPropertyRelative("m_Name").stringValue == "PadX") return;
+        Action<string, int, bool> add = (name, axis, invert) =>
+        {
+            axes.arraySize++;
+            SerializedProperty a = axes.GetArrayElementAtIndex(axes.arraySize - 1);
+            foreach (string text in new[] { "descriptiveName", "descriptiveNegativeName", "negativeButton", "positiveButton", "altNegativeButton", "altPositiveButton" }) a.FindPropertyRelative(text).stringValue = "";
+            a.FindPropertyRelative("m_Name").stringValue = name; a.FindPropertyRelative("gravity").floatValue = 0; a.FindPropertyRelative("dead").floatValue = 0.12f; a.FindPropertyRelative("sensitivity").floatValue = 1;
+            a.FindPropertyRelative("snap").boolValue = false; a.FindPropertyRelative("invert").boolValue = invert; a.FindPropertyRelative("type").intValue = 2; a.FindPropertyRelative("axis").intValue = axis; a.FindPropertyRelative("joyNum").intValue = 0;
+        };
+        add("PadX", 0, false); add("PadY", 1, true); add("PadLookX", 2, false); add("PadLookY", 3, true); add("PadAim", 6, false); add("PadAim", 12, false); add("PadFire", 7, false); add("PadFire", 11, false);
+        so.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    // Where the online server is. Comes from GitHub repository variables, never from the source code. Empty = only training, or an address typed in the settings.
     static void WriteConfig()
     {
         string api = Arg("runetrapApi"), google = Arg("runetrapGoogleClient");
@@ -140,7 +178,7 @@ public static class ProjectSetup
         PlayerSettings.allowedAutorotateToLandscapeLeft = PlayerSettings.allowedAutorotateToLandscapeRight = true;
         PlayerSettings.allowedAutorotateToPortrait = PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
         PlayerSettings.stripEngineCode = false;
-        PlayerSettings.Android.forceInternetPermission = true;      // duels and the game server
+        PlayerSettings.Android.forceInternetPermission = true;      // the game server
         EditorUserBuildSettings.buildAppBundle = bundle;
 
         BuildReport report = BuildPipeline.BuildPlayer(new BuildPlayerOptions

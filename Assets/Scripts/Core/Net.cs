@@ -91,43 +91,51 @@ namespace RuneTrap.Core
         public static float Angle(ushort a) { return Num.Wrap((float)(a / 65536.0 * Math.PI * 2)); }
     }
 
-    // Commands wait here until their tick comes. A short silence repeats the last one, a longer one stops the soldier.
+    // Commands of one phone, in order. The server runs exactly the commands the phone ran, so the phone's own picture is right.
+    // When one is late the soldier waits for it, and later two run in one tick. Nobody gets more commands than time has passed.
     public class InputQueue
     {
+        const int Most = 12, Patience = 10;
         readonly Queue<KeyValuePair<ushort, Command>> waiting = new Queue<KeyValuePair<ushort, Command>>();
-        Command last;
-        int silent;
+        Command last, kept;
+        int silent = 1000, owed;
+        bool any;
         public ushort Number { get; private set; }
 
         public void Put(ushort number, Command c)
         {
-            if (waiting.Count > 0 || silent < 1000) { ushort newest = Number; foreach (KeyValuePair<ushort, Command> k in waiting) newest = k.Key; if ((short)(number - newest) <= 0 && silent < 60) return; }
+            ushort newest = Number; foreach (KeyValuePair<ushort, Command> k in waiting) newest = k.Key;
+            if (silent < 60 && (short)(number - newest) <= 0) return;       // old or doubled
             waiting.Enqueue(new KeyValuePair<ushort, Command>(number, c));
-            while (waiting.Count > 12) Drop();
+            while (waiting.Count > Most) { KeyValuePair<ushort, Command> k = waiting.Dequeue(); Number = k.Key; Keep(k.Value); }
         }
-        void Drop() { KeyValuePair<ushort, Command> k = waiting.Dequeue(); Number = k.Key; Keep(k.Value); }
         // Short presses in a skipped command still count.
-        void Keep(Command c) { last.Jump |= c.Jump; last.Throw |= c.Throw; last.Melee |= c.Melee; last.Skill |= c.Skill; last.Heal |= c.Heal; last.Reload |= c.Reload; if (c.Slot > 0) last.Slot = c.Slot; kept = true; }
-        bool kept;
+        void Keep(Command c) { kept.Jump |= c.Jump; kept.Throw |= c.Throw; kept.Melee |= c.Melee; kept.Skill |= c.Skill; kept.Heal |= c.Heal; kept.Reload |= c.Reload; if (c.Slot > 0) kept.Slot = c.Slot; any = true; }
 
-        public Command Take()
+        Command Next()
         {
-            if (waiting.Count > 4) Drop();
+            KeyValuePair<ushort, Command> k = waiting.Dequeue(); Number = k.Key; Command c = k.Value;
+            if (any) { c.Jump |= kept.Jump; c.Throw |= kept.Throw; c.Melee |= kept.Melee; c.Skill |= kept.Skill; c.Heal |= kept.Heal; c.Reload |= kept.Reload; if (c.Slot == 0) c.Slot = kept.Slot; kept = new Command(); any = false; }
+            return last = c;
+        }
+
+        // How many commands run in this tick: none, one or two.
+        public int Take(out Command first, out Command second)
+        {
+            first = second = last;
             if (waiting.Count == 0)
             {
-                silent++;
-                last.Jump = last.Throw = last.Melee = last.Skill = last.Heal = last.Reload = false; last.Slot = 0; kept = false;
-                if (silent > 8) { last.X = last.Z = 0; last.Fire = last.Use = false; }
-                return last;
+                if (++silent <= Patience) { owed = Math.Min(owed + 1, Most); return 0; }
+                // The line is dead: the soldier stands still and falls down if he was in the air.
+                first = new Command { Yaw = last.Yaw, Pitch = last.Pitch, Stance = last.Stance }; return 1;
             }
             silent = 0;
-            KeyValuePair<ushort, Command> k = waiting.Dequeue();
-            Number = k.Key;
-            Command c = k.Value;
-            if (kept) { c.Jump |= last.Jump; c.Throw |= last.Throw; c.Melee |= last.Melee; c.Skill |= last.Skill; c.Heal |= last.Heal; c.Reload |= last.Reload; if (c.Slot == 0) c.Slot = last.Slot; kept = false; }
-            last = c;
-            return c;
+            first = Next();
+            if (owed == 0 || waiting.Count < 2) return 1;
+            owed--; second = Next();
+            return 2;
         }
-        public void Clear() { waiting.Clear(); last = new Command { Yaw = last.Yaw, Stance = last.Stance }; silent = 2000; kept = false; }
+
+        public void Clear() { waiting.Clear(); last = new Command { Yaw = last.Yaw, Pitch = last.Pitch }; kept = new Command(); any = false; owed = 0; silent = 1000; }
     }
 }

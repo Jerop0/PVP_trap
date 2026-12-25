@@ -94,7 +94,7 @@ namespace RuneTrap.Core
             p.B(-25, -14.6f, -20, -13.8f, 3.6f, Pl); p.B(-16.4f, -14.6f, -9, -13.8f, 3.6f, Pl); p.B(-9.8f, -13.8f, -9, -9, 3.6f, Pl);      // left gate
             p.B(-25, -6, -17, 3, 1.05f, Stuff.Tiles); p.R(-23.5f, -9.2f, -20.5f, -6, 0, 1.05f, 0, Stuff.Tiles); p.B(-17.7f, -5.4f, -17, -1.4f, 2.1f, Pl, 0, 1.05f); p.C(-23.6f, 1.6f, 0, 2.2f); p.Bags(-13.4f, -2, true);
             p.B(12.5f, -22, 21, -13, 4.6f, Pl); p.B(20.2f, -13, 21, -9.6f, 2.4f, Br); p.B(9.4f, -9.6f, 13.4f, -8.8f, 3.4f, Pl); p.B(16.8f, -5, 17.8f, -4, 1.1f, Ru); p.B(17.9f, -5.2f, 18.9f, -4.2f, 1.1f, Ru); p.Bags(20.6f, -4, false, 1.9f);
-            p.B(-7, -24, -1, -23.2f, 3, Pl); p.B(3.2f, -25.4f, 9, -24.6f, 3, Pl); p.C(-9.2f, -21.6f, 0, 1.3f); p.C(6.4f, -18.6f, 0, 1.3f); p.C(7.7f, -18.4f); p.Bags(-3.4f, -14.6f, false, 1.7f); p.Bags(-13, -20, false, 1.4f); p.B(1.4f, -13, 2.4f, -12, 1.1f, Ru); p.B(-25, -24, -21.4f, -21, 3.4f, Pl);
+            p.B(-10.6f, -24, -1, -23.2f, 3, Pl); p.B(3.2f, -25.4f, 9, -24.6f, 3, Pl); p.C(-9.2f, -21.6f, 0, 1.3f); p.C(6.4f, -18.6f, 0, 1.3f); p.C(7.7f, -18.4f); p.Bags(-3.4f, -14.6f, false, 1.7f); p.Bags(-13, -20, false, 1.4f); p.B(1.4f, -13, 2.4f, -12, 1.1f, Ru); p.B(-25, -24, -21.4f, -21, 3.4f, Pl);
             p.M.Posts = new[] { new V3(0, 0, 0), new V3(-20.6f, 0, 0), new V3(20.6f, 0, 0) }; p.M.Sites = new[] { new V3(20.8f, 0, 3), new V3(-15.2f, 0, 10) };
             p.P(Boost.Health, -12.6f, -11.4f); p.P(Boost.Armour, 0, -10.4f); p.P(Boost.Ammo, 11.2f, -16); p.P(Boost.Damage, 0, 0, false); p.P(Boost.Speed, -23.4f, -2);
             p.Start(-14, -31.4f, 28, 5);
@@ -140,7 +140,7 @@ namespace RuneTrap.Core
             p.One(-1.6f, -1.6f, 1.6f, 1.6f, 1.15f, Cr); p.One(-0.8f, -0.8f, 0.8f, 0.8f, 2.4f, Cr, 0, 1.15f);
             p.B(-13, -5.4f, -9.6f, -5, 3, Wo); p.B(-7, -5.4f, -2.6f, -5, 3, Wo); p.B(-3, -5, -2.6f, -3, 3, Wo); p.B(1.6f, -7.4f, 6, -7, 3, Wo); p.B(5.6f, -7, 6, -3.4f, 3, Wo); p.B(8.6f, -4, 13, -3.6f, 3, Wo); p.B(-8.4f, -1.6f, -8, 2.6f, 3, Wo);
             p.B(-6.6f, -11.6f, -6.2f, -8, 3, Wo); p.B(-1.8f, -12.4f, 2.4f, -12, 3, Wo); p.B(8, -12, 8.4f, -8.4f, 3, Wo); p.C(-10.6f, -9.4f); p.C(4, -10.4f); p.C(5.1f, -10.4f); p.C(11.4f, -6.2f, 0, 1.3f); p.Bags(-5, -14.4f, false, 1.3f); p.Bags(6, -14.6f, false, 1.3f); p.B(-11.4f, -1.4f, -10.4f, -0.4f, 1.1f, Ru); p.C(-4.6f, -1.8f);
-            p.M.Posts = new[] { new V3(3.4f, 0, 0) }; p.M.Posts[0] = new V3(0, 0, -3.4f); p.M.Posts = new[] { new V3(0, 1.15f, 0) }; p.M.Sites = new[] { new V3(4, 0, 5), new V3(-10.6f, 0, 7) };
+            p.M.Posts = new[] { new V3(0, 1.15f, 0) }; p.M.Sites = new[] { new V3(4, 0, 5), new V3(-10.6f, 0, 7) };
             p.P(Boost.Health, -10.8f, -7.2f); p.P(Boost.Armour, 11, -1); p.P(Boost.Ammo, 0, -9.4f);
             p.Start(-8.4f, -16.8f, 17, 3.6f);
             return p.Done();
@@ -154,7 +154,7 @@ namespace RuneTrap.Core
             p.B(-24, -10, -14, -4, 4, Me); p.R(-14, -9, -9.4f, -6.4f, 0, 2.4f, 3, Me); p.B(-14.02f, -9.2f, -14, -6.2f, 4, Me); p.B(-20, 2, -17, 3, 1.1f, Co);
             p.B(12, -14, 20, -9, 3.2f, Ro); p.B(14, -12.6f, 18, -10, 4.4f, Ro, 0, 3.2f); p.B(22.4f, -5.6f, 26, -2.4f, 2.2f, Ro); p.B(-11.6f, -18.4f, -7, -15, 2.6f, Ro); p.B(3, -17.6f, 6.4f, -15.2f, 1.6f, Ro); p.B(-27, -19, -22, -15.4f, 3, Ro); p.K(19.4f, -20, false, 5); p.K(26, -14, true, 1);
             p.C(8.4f, -7.4f, 0, 1.3f); p.C(9.7f, -7.4f, 0, 1.1f); p.C(-11.6f, -3, 0, 1.3f); p.Bags(-1.6f, -10.6f, false, 2); p.Bags(-15.8f, -13, false, 1.8f); p.Bags(10.6f, -19.6f, false, 1.8f); p.Stop(-3, -22.6f, false, 2); p.Stop(5, -24, false, 2); p.Stop(-26, -6, true); p.Stop(15, -4.6f, true, 1.8f); p.B(-15, -27, -8, -26.2f, 2.8f, Co); p.B(9, -28, 16, -27.2f, 2.8f, Co); p.B(20.6f, -26, 21.6f, -25, 1.1f, Ru);
-            p.M.Posts = new[] { new V3(0, 0, 2.6f), new V3(-22, 0, 0), new V3(22, 0, 0) }; p.M.Posts[0] = new V3(3, 0, 0); p.M.Posts[0] = new V3(0, 0, 0); p.M.Sites = new[] { new V3(21, 0, 0.6f), new V3(-9.6f, 0, 11.6f) };
+            p.M.Posts = new[] { new V3(0, 0, 0), new V3(-22, 0, 0), new V3(22, 0, 0) }; p.M.Sites = new[] { new V3(21, 0, 0.6f), new V3(-9.6f, 0, 11.6f) };
             p.P(Boost.Health, -12.6f, -12.4f); p.P(Boost.Armour, 9.6f, -12); p.P(Boost.Ammo, 24, -8.4f); p.P(Boost.Damage, 0, -3.2f); p.P(Boost.Speed, -26.4f, -11.4f);
             p.Start(-15, -36.4f, 30, 5.4f);
             return p.Done();
@@ -164,10 +164,10 @@ namespace RuneTrap.Core
         static MapDef Downtown()
         {
             var p = new Plan(5, "downtown", "Downtown", 27, 35, Theme.City, Stuff.Rock, 9, Stuff.Facade);
-            p.B(-13, -5.6f, -5, 5.6f, 6.4f, Br); p.One(-5, -5.6f, 5, -5, 0.2f, Co); p.One(-5, 5, 5, 5.6f, 0.2f, Co); p.One(-2, -0.9f, 2, 0.9f, 1.25f, Me); p.B(-5, -12.6f, -3, -8.4f, 1.3f, Me);     // cars
+            p.B(-13, -5.6f, -5, 5.6f, 6.4f, Br); p.One(-5, -5.6f, 5, -5, 0.2f, Co); p.One(-5, 5, 5, 5.6f, 0.2f, Co); p.One(-3.7f, -1.1f, 3.7f, 1.1f, 2.7f, Me); p.B(-5, -12.6f, -2.6f, -8.4f, 2.5f, Me); p.B(-0.6f, -20, 1.6f, -16.6f, 1.3f, Me);     // a bus, vans and a car
             p.B(-27, -16, -19, -8, 6.4f, Br); p.B(-16.4f, -17, -8, -16.2f, 3, Br); p.B(-8.8f, -16.2f, -8, -11.4f, 3, Br); p.B(8.6f, -19, 17, -11, 6.4f, Br); p.B(20.4f, -17.4f, 22.4f, -13.2f, 1.3f, Me); p.B(20, -8.6f, 27, -7.8f, 3, Br); p.B(9, -8.2f, 13, -7.4f, 1.1f, Co);
             p.C(-17.4f, -4.4f, 0, 1.3f); p.C(-17.4f, -3.1f, 0, 1.1f); p.C(16.4f, -4, 0, 1.3f); p.Stop(0, -15.4f, false, 2); p.Stop(-22.6f, -4.4f, false, 1.8f); p.Stop(6.6f, -22.6f, false, 2); p.Stop(-6.6f, -22.4f, false, 2); p.Bags(-13, -21.6f, false, 1.8f); p.Bags(17.6f, -23.6f, false, 1.8f); p.B(-2.4f, -26.4f, 2.4f, -25.6f, 2.8f, Br); p.B(23.8f, -4, 24.8f, -3, 1.1f, Ru); p.B(-26, -21, -24, -18, 1.3f, Me); p.B(24, -25, 26.4f, -22, 2.2f, Me);
-            p.M.Posts = new[] { new V3(0, 0, 3), new V3(-20, 0, 0), new V3(20, 0, 0) }; p.M.Posts[0] = new V3(0, 1.25f, 0); p.M.Sites = new[] { new V3(20.4f, 0, 2.4f), new V3(-20.6f, 0, 13) }; p.M.Sites[1] = new V3(-14.6f, 0, 9.6f);
+            p.M.Posts = new[] { new V3(0, 0, 0), new V3(-20, 0, 0), new V3(20, 0, 0) }; p.M.Sites = new[] { new V3(20.4f, 0, 2.4f), new V3(-14.6f, 0, 9.6f) };
             p.P(Boost.Health, -14.8f, -8.6f); p.P(Boost.Armour, 6.6f, -9.2f); p.P(Boost.Ammo, 18.6f, -10); p.P(Boost.Damage, 0, -3.4f); p.P(Boost.Speed, -10.6f, -14);
             p.Start(-14, -33.4f, 28, 5);
             return p.Done();
@@ -181,7 +181,7 @@ namespace RuneTrap.Core
             p.One(-11.4f, -34.6f, -11, 44, 3, Co); p.One(11, -34.6f, 11.4f, 44, 3, Co);
             // course on the right: jump, crouch, crawl
             p.One(12.4f, -26, 23, -25.4f, 0.9f, Wo); p.One(12.4f, -20, 23, -19.4f, 0.9f, Wo); p.One(12.4f, -14, 23, -10, 2, Co, 0, 1.4f); p.One(11.4f, -14, 12.4f, -10, 2, Co); p.One(23, -14, 24, -10, 2, Co); p.One(12.4f, -4, 23, 1, 1.6f, Co, 0, 0.72f); p.One(11.4f, -4, 12.4f, 1, 1.6f, Co); p.One(23, -4, 24, 1, 1.6f, Co);
-            p.One(13, 6, 14.3f, 7.3f, 1.1f, Cr); p.One(15.6f, 8, 16.9f, 9.3f, 2.1f, Cr); p.One(18.2f, 6, 22, 14, 3, Co); ((Action)(() => { }))();
+            p.One(13, 6, 14.3f, 7.3f, 1.1f, Cr); p.One(15.6f, 8, 16.9f, 9.3f, 2.1f, Cr); p.One(18.2f, 6, 22, 14, 3, Co);
             p.One(-22, -20, -20, -12, 1.1f, Sa); p.One(-17, -8, -13, -7.2f, 2.6f, Br); p.One(-21, 2, -17, 6, 1.05f, Stuff.Tiles); p.One(-15, 10, -13.6f, 11.4f, 1.1f, Cr);
             p.P(Boost.Health, -21, -36, false); p.P(Boost.Armour, -19, -36, false); p.P(Boost.Ammo, -17, -36, false); p.P(Boost.Damage, -15, -36, false); p.P(Boost.Speed, -13, -36, false);
             p.Start(-1, -38, 3, 4);

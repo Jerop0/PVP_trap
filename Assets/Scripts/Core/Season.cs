@@ -79,4 +79,66 @@ namespace RuneTrap.Core
         // Rune reward at the end of a season.
         public static int SeasonRunes(int division) { return 20 + 20 * division; }
     }
+
+    // ---------------- rankings of the day, the week and the month ----------------
+
+    public enum Period { Day, Week, Month }
+
+    public class PeriodReward { public int From, To, Gold, Runes; }
+
+    // EDIT here to change how many ranking points a match gives and what the best players get.
+    public static class Ranks
+    {
+        // Points of one finished online match. Kills, headshots, help and places are already counted in "points" of the match.
+        // Short matches and matches that were left give nothing for the result.
+        public static int Points(int points, double score, float seconds, bool left, float factor)
+        {
+            if (left) return 0;
+            int result = seconds < 45 ? 0 : score > 0.9 ? 50 : score > 0.4 ? 25 : 10;
+            return (int)Math.Round((Math.Min(points, 6000) / 10 + result) * factor, MidpointRounding.AwayFromZero);
+        }
+
+        // Everything in UTC. A week starts on Monday.
+        public static DateTime Start(Period p, DateTime now)
+        {
+            DateTime d = now.Date;
+            return p == Period.Day ? d : p == Period.Week ? d.AddDays(-(((int)d.DayOfWeek + 6) % 7)) : new DateTime(d.Year, d.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        }
+        public static DateTime End(Period p, DateTime now) { DateTime s = Start(p, now); return p == Period.Day ? s.AddDays(1) : p == Period.Week ? s.AddDays(7) : s.AddMonths(1); }
+
+        public static readonly PeriodReward[][] Rewards =
+        {
+            new[] { new PeriodReward { From = 1, To = 1, Gold = 600 }, new PeriodReward { From = 2, To = 3, Gold = 400 }, new PeriodReward { From = 4, To = 10, Gold = 200 }, new PeriodReward { From = 11, To = 50, Gold = 80 } },
+            new[] { new PeriodReward { From = 1, To = 1, Gold = 2500, Runes = 80 }, new PeriodReward { From = 2, To = 3, Gold = 1500, Runes = 50 }, new PeriodReward { From = 4, To = 10, Gold = 900, Runes = 25 }, new PeriodReward { From = 11, To = 100, Gold = 350 } },
+            new[] { new PeriodReward { From = 1, To = 1, Gold = 8000, Runes = 300 }, new PeriodReward { From = 2, To = 3, Gold = 5000, Runes = 180 }, new PeriodReward { From = 4, To = 10, Gold = 3000, Runes = 100 }, new PeriodReward { From = 11, To = 100, Gold = 1200, Runes = 20 } },
+        };
+        public static PeriodReward Reward(Period p, int place) { foreach (PeriodReward r in Rewards[(int)p]) if (place >= r.From && place <= r.To) return r; return null; }
+    }
+
+    // EDIT here to change the events. Every day of the week has its own one, so there is always something to do. Times are UTC.
+    public class EventDef
+    {
+        public string Key, Name, Text, Icon;
+        public string[] Modes = { };            // empty = all modes
+        public float Factor = 2;                // of the ranking points
+        public bool Counts(string mode) { return Modes.Length == 0 || Array.IndexOf(Modes, mode) >= 0; }
+    }
+
+    public static class Events
+    {
+        // Sunday first, like DayOfWeek.
+        public static readonly EventDef[] Week =
+        {
+            new EventDef { Key = "weekend", Name = "War Weekend", Text = "Double ranking points in every mode.", Icon = "star" },
+            new EventDef { Key = "duel", Name = "Duel Monday", Text = "Double ranking points for 1v1.", Icon = "duel", Modes = new[] { "duel" } },
+            new EventDef { Key = "team", Name = "Team Tuesday", Text = "Double ranking points for 5v5 Team Deathmatch.", Icon = "team", Modes = new[] { "team" } },
+            new EventDef { Key = "control", Name = "Flag Wednesday", Text = "Double ranking points for Control and Domination.", Icon = "flag", Modes = new[] { "squad", "war" } },
+            new EventDef { Key = "solo", Name = "Lone Wolf Thursday", Text = "Double ranking points for Free for All.", Icon = "crown", Modes = new[] { "showdown" } },
+            new EventDef { Key = "bomb", Name = "Bomb Friday", Text = "Double ranking points for Bomb.", Icon = "bomb", Modes = new[] { "bomb" } },
+            new EventDef { Key = "weekend", Name = "War Weekend", Text = "Double ranking points in every mode.", Icon = "star" },
+        };
+        public static EventDef On(DateTime now) { return Week[(int)now.DayOfWeek]; }
+        public static DateTime Ends(DateTime now) { return now.Date.AddDays(now.DayOfWeek == DayOfWeek.Saturday ? 2 : 1); }
+        public static float Factor(string mode, DateTime now) { EventDef e = On(now); return e.Counts(mode) ? e.Factor : 1; }
+    }
 }

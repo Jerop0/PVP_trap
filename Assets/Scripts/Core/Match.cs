@@ -115,7 +115,7 @@ namespace RuneTrap.Core
         {
             Soldier s = Fight.Find(i);
             if (s == null || s.Gone) return;
-            s.Gone = true; s.Hp = 0; s.Input = new Command();
+            s.Gone = true; s.Hp = 0; s.Input = s.Second = new Command();
             Fight.Deploys.RemoveAll(d => d.Owner == i);
         }
 
@@ -153,6 +153,9 @@ namespace RuneTrap.Core
             if (Mode.Rule == Rule.Solo) Info.Score[0] = Math.Max(Info.Score[0], by.Kills);
         }
 
+        // Before a round everybody may look around and change the weapon.
+        public static Command Still(Command c) { c.X = c.Z = 0; c.Fire = c.Jump = c.Throw = c.Melee = c.Skill = c.Heal = c.Use = false; return c; }
+
         // ---------------- one tick ----------------
 
         public void Step()
@@ -162,7 +165,7 @@ namespace RuneTrap.Core
             bool still = Info.State == MatchInfo.Stage.Ready;
             Fight.Frozen = Info.State != MatchInfo.Stage.Play;
             foreach (Soldier s in Fight.Soldiers)
-                if (still) { Command c = s.Input; c.X = c.Z = 0; c.Fire = c.Jump = c.Throw = c.Melee = c.Skill = c.Heal = c.Use = false; s.Input = c; if (s.Alive) s.Safe = Math.Max(s.Safe, 1); }
+                if (still) { s.Input = Still(s.Input); s.Second = Still(s.Second); if (s.Alive) s.Safe = Math.Max(s.Safe, 1); }
             Fight.Step();
             Info.Wait = Math.Max(0, Info.Wait - Fight.Tick);
             switch (Info.State)

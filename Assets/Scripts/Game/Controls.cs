@@ -3,388 +3,175 @@ using UnityEngine;
 
 namespace RuneTrap
 {
-    // Left thumb: walk. Right thumb: the gun stick. Drag it to aim and fire, or just hold it and the gun finds the nearest enemy.
-    // Heavy guns (Longwatch, Cinderlob) fire when the thumb lets go. Around the stick: three spells, ultimate, dodge, reload and the weapon card.
-    // Spells: tap to cast at the nearest enemy, or hold and drag to aim, release to cast, drag to the cross to cancel.
-    // On a computer: WASD, mouse to aim, left button to fire, R reload, Q or wheel to swap, 1 2 3 4 and space for spells.
+    // Left thumb walks, right thumb looks around in every direction. The fire button also turns the view while it is held.
+    // Computer: WASD or arrows, mouse to look, left button fire, right button aim, space jump, C kneel, X or Ctrl lie down, Shift sprint, R reload,
+    // 1 2 3 or wheel weapon, G grenade, V knife, F skill, H medkit, E plant or defuse. A controller works too (see Pad).
     public class Controls
     {
-        public const int Buttons = 5;       // spell 1-3, ultimate, dodge
-        public Vector2 StickCentre, StickKnob, CancelPos;      // in screen pixels, y up
-        public bool StickOn;
-        public readonly Vector2[] ButtonPos = new Vector2[Buttons];
-        public readonly float[] ButtonRadius = new float[Buttons];
-        public float StickRadius, CancelRadius;
+        public enum Key { Fire, Aim, Jump, Crouch, Prone, Reload, Grenade, Knife, Heal, Skill, Fire2, Use, Swap }
+        public class Button { public Vector2 At; public float Radius; public bool Down, Shown = true; public float Since; public int Finger = -1; }
+        public readonly Button[] Keys = new Button[13];
+        public Vector2 StickCentre, StickKnob; public float StickRadius; public bool StickOn, SprintLock;
+        public float Yaw, Pitch;            // degrees
+        public int Stance;                  // 0 stand, 1 kneel, 2 lie
+        public bool Aiming;
+        public bool Locked;                 // the mouse belongs to the game
+        int stickFinger = -1, lookFinger = -1;
+        bool jump, reload, grenade, knife, heal, skill; int slot;
+        Vector2 kick, back;                 // recoil still to come, and how much of it returns
 
-        // The gun stick.
-        public Vector2 FireCentre, FireKnob, ReloadPos, SwapPos;
-        public float FireRadius, ReloadRadius, SwapRadius;
-        public bool FireOn, FireDrag;
-        public V2 GunLook;                  // metres from the hero while the player aims by hand
-        public Camera Cam;                  // for the mouse
-
-        // The spell being aimed, or -1. Screens read these to draw the preview.
-        public int Aiming = -1;
-        public bool Dragging, Cancelling;
-        public V2 AimPoint;
-        public float Held { get { return Time.unscaledTime - heldSince; } }
-        const float TapTime = 0.22f;
-
-        int stickFinger = -1, aimFinger = -1, fireFinger = -1;
-        Vector2 aimStart, aimNow, fireHome;
-        float heldSince, castUntil, fireSince, fireUntil, shotUntil;
-        Command cast;
-        V2 shot;                            // a heavy shot that was let go
-        bool reload, swap, mouseAim;
-
-        float Unit { get { return View.Height / 720f; } }
+        public Controls() { for (int i = 0; i < Keys.Length; i++) Keys[i] = new Button(); }
+        public Button this[Key k] { get { return Keys[(int)k]; } }
         static bool Desk { get { return !Application.isMobilePlatform; } }
 
         public void Layout()
         {
-            Rect s = View.Safe;
-            float u = Unit, k = Settings.ButtonSize;
-            bool left = Settings.LeftHanded;
-            StickRadius = 92 * u * k;
-            CancelRadius = 46 * u;
-            Place(0, 326, 76, 47, s, u, k, left);
-            Place(1, 306, 190, 47, s, u, k, left);
-            Place(2, 220, 292, 47, s, u, k, left);
-            Place(3, 98, 298, 52, s, u, k, left);
-            Place(4, 432, 118, 42, s, u, k, left);
-            FireRadius = 84 * u * k;
-            fireHome = Spot(152, 142, s, u, k, left);
-            SwapPos = Spot(206, 406, s, u, k, left); SwapRadius = 46 * u * k;
-            ReloadPos = Spot(100, 392, s, u, k, left); ReloadRadius = 34 * u * k;
-            CancelPos = new Vector2(left ? s.xMin + 330 * u : s.xMax - 330 * u, s.yMin + 470 * u);
-            if (!StickOn) StickCentre = StickKnob = new Vector2(left ? s.xMax - 165 * u : s.xMin + 165 * u, s.yMin + 155 * u);
-            if (!FireOn) FireCentre = FireKnob = fireHome;
+            Rect s = View.Safe; float u = View.Height / 720f, k = Settings.ButtonSize; bool left = Settings.LeftHanded;
+            System.Action<Key, float, float, float> put = (key, x, y, r) => { Button b = this[key]; b.At = new Vector2(left ? s.xMin + x * u * k : s.xMax - x * u * k, s.yMin + y * u * k); b.Radius = r * u * k; };
+            put(Key.Fire, 168, 176, 62); put(Key.Aim, 74, 292, 40); put(Key.Jump, 52, 186, 38); put(Key.Crouch, 66, 88, 36); put(Key.Prone, 154, 62, 34); put(Key.Reload, 262, 88, 34); put(Key.Grenade, 286, 186, 34); put(Key.Knife, 236, 284, 32); put(Key.Heal, 156, 330, 32); put(Key.Skill, 64, 392, 40); put(Key.Use, 420, 300, 46); put(Key.Swap, 9999, 9999, 1);
+            Button f = this[Key.Fire2]; f.At = new Vector2(left ? s.xMax - 96 * u * k : s.xMin + 96 * u * k, s.yMin + 372 * u * k); f.Radius = 40 * u * k;
+            StickRadius = 88 * u * k;
+            if (!StickOn) StickCentre = StickKnob = new Vector2(left ? s.xMax - 172 * u : s.xMin + 172 * u, s.yMin + 168 * u);
         }
 
-        static Vector2 Spot(float x, float y, Rect s, float u, float k, bool left) { return new Vector2(left ? s.xMin + x * u * k : s.xMax - x * u * k, s.yMin + y * u * k); }
-        void Place(int i, float x, float y, float radius, Rect s, float u, float k, bool left) { ButtonPos[i] = Spot(x, y, s, u, k, left); ButtonRadius[i] = radius * u * k; }
-
-        // Forget every finger: pause, lost focus, death, new fight.
         public void Reset()
         {
-            StickOn = FireOn = FireDrag = false;
-            stickFinger = aimFinger = fireFinger = -1;
-            Aiming = -1;
-            Dragging = Cancelling = reload = swap = mouseAim = false;
-            cast = new Command();
-            GunLook = shot = new V2(0, 0);
-            fireUntil = shotUntil = 0;
+            StickOn = SprintLock = false; stickFinger = lookFinger = -1; jump = reload = grenade = knife = heal = skill = false; slot = 0; kick = back = Vector2.zero;
+            foreach (Button b in Keys) { b.Down = false; b.Finger = -1; }
+        }
+        public void Face(float yaw, float pitch) { Yaw = yaw; Pitch = pitch; Stance = 0; Aiming = false; Reset(); }
+        public void Take(int weaponSlot) { slot = weaponSlot; }
+
+        // The gun pushes the view up; a part of it comes back by itself.
+        public void Recoil(Weapon w, int shot, float calm)
+        {
+            float side = shot < 7 ? Mathf.Sin(shot * 1.7f) * 0.35f : Mathf.Sin(shot * 0.42f);
+            var k = new Vector2(w.Side * side, w.Kick * (shot < 2 ? 0.8f : shot < 10 ? 1 : 0.55f)) * calm;
+            kick += k; back += k * 0.45f;
         }
 
-        public void Read(Duel d)
+        // Every frame. fight: null in menus. over: an enemy is under the crosshair.
+        public void Read(Fight fight, Soldier me, bool over, float dt)
         {
             Layout();
-            bool stickAlive = false, aimAlive = false, fireAlive = false;
+            if (fight == null) return;
+            float zoom = Aiming ? Settings.AimSpeed / Mathf.Max(1, me.Gun.Zoom * 0.45f) : 1, turn = 0.17f * 720f / View.Height * Settings.CameraSpeed * zoom * (over && Settings.Help && !Desk ? 0.62f : 1);
             for (int i = 0; i < Input.touchCount; i++)
             {
                 Touch t = Input.GetTouch(i);
-                bool end = t.phase == TouchPhase.Ended, lost = t.phase == TouchPhase.Canceled;
+                bool end = t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled;
                 if (t.phase == TouchPhase.Began)
                 {
-                    int b = ButtonAt(t.position);
-                    if (Near(t.position, SwapPos, SwapRadius)) swap = true;
-                    else if (Near(t.position, ReloadPos, ReloadRadius)) reload = true;
-                    else if (b >= 0) { if (aimFinger < 0) { aimFinger = t.fingerId; Begin(b, t.position, d); aimAlive = true; } }
-                    else if (!StickOn && OnStickSide(t.position))
-                    {
-                        StickOn = stickAlive = true;
-                        stickFinger = t.fingerId;
-                        StickCentre = StickKnob = t.position;
-                    }
-                    else if (!FireOn && OnGunSide(t.position)) { fireFinger = t.fingerId; fireAlive = true; Pull(t.position); }
+                    int b = At(t.position);
+                    if (b >= 0) { Press((Key)b, me); Keys[b].Down = true; Keys[b].Finger = t.fingerId; Keys[b].Since = Time.unscaledTime; }
+                    else if (!StickOn && (Settings.LeftHanded ? t.position.x > View.Width * 0.62f : t.position.x < View.Width * 0.38f) && t.position.y < View.Height * 0.62f) { StickOn = true; stickFinger = t.fingerId; StickCentre = StickKnob = t.position; }
+                    else if (lookFinger < 0 && t.position.y < View.Height * 0.9f) lookFinger = t.fingerId;
+                    continue;
                 }
-                else if (StickOn && t.fingerId == stickFinger)
+                if (StickOn && t.fingerId == stickFinger)
                 {
-                    if (end || lost) { StickOn = false; stickFinger = -1; }
-                    else
-                    {
-                        stickAlive = true;
-                        // The stick follows a thumb that slides too far, so turning back is always instant.
-                        Vector2 off = t.position - StickCentre;
-                        if (off.magnitude > StickRadius * 1.25f) StickCentre = t.position - off.normalized * (StickRadius * 1.25f);
-                        StickKnob = StickCentre + Vector2.ClampMagnitude(t.position - StickCentre, StickRadius);
-                    }
+                    if (end) { StickOn = false; stickFinger = -1; continue; }
+                    Vector2 off = t.position - StickCentre;
+                    SprintLock = off.y > StickRadius * 1.5f && Mathf.Abs(off.x) < StickRadius;
+                    if (!SprintLock && off.magnitude > StickRadius * 1.6f) StickCentre = t.position - off.normalized * (StickRadius * 1.6f);
+                    StickKnob = StickCentre + Vector2.ClampMagnitude(t.position - StickCentre, StickRadius * (SprintLock ? 1.5f : 1));
+                    continue;
                 }
-                else if (FireOn && t.fingerId == fireFinger)
-                {
-                    if (lost) { FireOn = FireDrag = false; fireFinger = -1; }
-                    else { Steer(t.position, d.Fighters[0].Gun); fireAlive = true; if (end) { fireFinger = -1; LetGo(d.Fighters[0].Gun); } }
-                }
-                else if (t.fingerId == aimFinger)
-                {
-                    if (lost) { aimFinger = -1; Aiming = -1; }
-                    else { Drag(t.position, d); aimAlive = true; if (end) { aimFinger = -1; Release(); } }
-                }
+                bool key = false;
+                foreach (Button b in Keys) if (b.Down && b.Finger == t.fingerId) { key = b == this[Key.Fire] || b == this[Key.Aim] || b == this[Key.Fire2] || b == this[Key.Grenade]; if (end) { b.Down = false; b.Finger = -1; if (b == this[Key.Grenade]) grenade = true; } }
+                if (key || t.fingerId == lookFinger) { if (Input.touchCount > 0) { Yaw += t.deltaPosition.x * turn; Pitch += t.deltaPosition.y * turn; } }
+                if (end && t.fingerId == lookFinger) lookFinger = -1;
             }
-            if (StickOn && !stickAlive) { StickOn = false; stickFinger = -1; }
-            if (FireOn && !fireAlive) { FireOn = FireDrag = false; fireFinger = -1; }
-            if (aimFinger >= 0 && !aimAlive) { aimFinger = -1; Aiming = -1; }
-            if (Input.touchCount == 0 && Desk) Mouse(d);
+            if (Input.touchCount == 0) { if (lookFinger >= 0 || StickOn) { lookFinger = -1; StickOn = false; stickFinger = -1; } if (!Desk) foreach (Button b in Keys) b.Down = false; }
+            if (Desk) Mouse(me, zoom);
+            Pad.Read(this, me, zoom, dt);
+
+            // recoil: quickly up, slowly back
+            Vector2 now = Vector2.Lerp(Vector2.zero, kick, 1 - Mathf.Exp(-28 * dt)); kick -= now; Yaw += now.x; Pitch += now.y;
+            if (kick.sqrMagnitude < 0.01f && Time.unscaledTime - lastShot > 0.12f) { Vector2 r = Vector2.Lerp(Vector2.zero, back, 1 - Mathf.Exp(-9 * dt)); back -= r; Pitch -= r.y; }
+            Pitch = Mathf.Clamp(Pitch, -80, 80); Yaw = Mathf.Repeat(Yaw + 180, 360) - 180;
+        }
+        float lastShot; public void Shot() { lastShot = Time.unscaledTime; }
+
+        int At(Vector2 p) { int best = -1; float d = 9; for (int i = 0; i < Keys.Length; i++) { if (!Keys[i].Shown) continue; float q = (p - Keys[i].At).magnitude / (Keys[i].Radius * 1.18f); if (q < 1 && q < d) { d = q; best = i; } } return best; }
+
+        public void Press(Key k, Soldier me)
+        {
+            switch (k)
+            {
+                case Key.Aim: Aiming = !Aiming; break;
+                case Key.Jump: if (Stance > 0) Stance = 0; else jump = true; break;
+                case Key.Crouch: Stance = Stance == 1 ? 0 : 1; break;
+                case Key.Prone: Stance = Stance == 2 ? 0 : 2; break;
+                case Key.Reload: reload = true; break;
+                case Key.Knife: knife = true; break;
+                case Key.Heal: heal = true; break;
+                case Key.Skill: skill = true; break;
+                case Key.Swap: slot = me.Held == 0 ? 2 : 1; break;
+            }
         }
 
-        static bool Near(Vector2 p, Vector2 at, float r) { return (p - at).magnitude < r * 1.12f; }
-        bool OnStickSide(Vector2 p) { return (Settings.LeftHanded ? p.x > View.Width * 0.5f : p.x < View.Width * 0.5f) && p.y < View.Height * 0.8f; }
-        bool OnGunSide(Vector2 p) { return (Settings.LeftHanded ? p.x < View.Width * 0.45f : p.x > View.Width * 0.55f) && p.y < View.Height * 0.62f; }
-
-        // ---------------- the gun stick ----------------
-
-        // These fire when the thumb lets go, so there is time to aim.
-        public static bool Heavy(GunDef g) { return g.Kind == GunKind.Rail || g.Kind == GunKind.Lob; }
-
-        void Pull(Vector2 p)
+        void Mouse(Soldier me, float zoom)
         {
-            FireOn = true;
-            FireDrag = false;
-            fireSince = Time.unscaledTime;
-            // The stick comes to the thumb, but never far from its place.
-            FireCentre = fireHome + Vector2.ClampMagnitude(p - fireHome, FireRadius * 1.6f);
-            FireKnob = FireCentre;
-        }
-
-        void Steer(Vector2 p, GunDef g)
-        {
-            Vector2 off = p - FireCentre;
-            if (off.magnitude > 16 * Unit) FireDrag = true;
-            FireKnob = FireCentre + Vector2.ClampMagnitude(off, FireRadius);
-            if (!FireDrag) return;
-            float far = Mathf.Clamp01(off.magnitude / FireRadius);
-            Vector2 v = off.sqrMagnitude > 1 ? off.normalized : Vector2.up;
-            GunLook = new V2(v.x, v.y) * (g.Kind == GunKind.Lob ? Mathf.Lerp(2, g.Range, Mathf.InverseLerp(0.2f, 1, far)) : g.Range);
-        }
-
-        void LetGo(GunDef g)
-        {
-            if (FireDrag && Heavy(g)) { shot = GunLook; shotUntil = Time.time + 0.45f; }
-            else if (!FireDrag) fireUntil = Time.time + 0.12f;          // a quick tap is one shot at the nearest enemy
-            FireOn = FireDrag = false;
-        }
-
-        // ---------------- keyboard and mouse ----------------
-
-        static readonly KeyCode[] Keys = { KeyCode.Alpha1, KeyCode.Alpha2, KeyCode.Alpha3, KeyCode.Alpha4, KeyCode.Space };
-        KeyCode heldKey;
-        void Mouse(Duel d)
-        {
-            Vector2 at = Input.mousePosition;
-            for (int i = 0; i < Buttons; i++) if (Input.GetKeyDown(Keys[i])) { heldKey = Keys[i]; Begin(i, at, d); }
+            if (Input.GetMouseButtonDown(0) && !Locked) { Locked = true; }
+            Vector2 d = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
+            if (Cursor.lockState == CursorLockMode.Locked) { Yaw += d.x * 2.2f * Settings.CameraSpeed * zoom; Pitch += d.y * 2.2f * Settings.CameraSpeed * zoom; }
+            this[Key.Fire].Down = Input.GetMouseButton(0); Aiming = Input.GetMouseButton(1) || Aiming && !Input.GetMouseButtonUp(1);
+            this[Key.Use].Down = Input.GetKey(KeyCode.E);
+            if (Input.GetKeyDown(KeyCode.Space)) Press(Key.Jump, me);
+            if (Input.GetKeyDown(KeyCode.C)) Press(Key.Crouch, me);
+            if (Input.GetKeyDown(KeyCode.X) || Input.GetKeyDown(KeyCode.LeftControl)) Press(Key.Prone, me);
             if (Input.GetKeyDown(KeyCode.R)) reload = true;
-            if (Input.GetKeyDown(KeyCode.Q) || Mathf.Abs(Input.mouseScrollDelta.y) > 0.1f) swap = true;
-            if (Input.GetMouseButtonDown(0))
-            {
-                int b = ButtonAt(at);
-                if (b >= 0) { heldKey = KeyCode.Mouse0; Begin(b, at, d); }
-                else if (Near(at, SwapPos, SwapRadius)) swap = true;
-                else if (Near(at, ReloadPos, ReloadRadius)) reload = true;
-                else mouseAim = true;
-            }
-            if (!Input.GetMouseButton(0)) mouseAim = false;
-            FireOn = FireDrag = false;
-            if (Cam != null && Input.mousePresent)
-            {
-                Ray r = Cam.ScreenPointToRay(at);
-                if (r.direction.y < -0.01f)
-                {
-                    Vector3 p = r.origin + r.direction * ((0.9f - r.origin.y) / r.direction.y);
-                    GunLook = new V2(p.x, p.z) - d.Fighters[0].Pos;
-                }
-            }
-            if (Aiming < 0 || heldKey == KeyCode.None) return;
-            Drag(at, d);
-            if (Input.GetKeyUp(heldKey)) { heldKey = KeyCode.None; Release(); }
+            if (Input.GetKeyDown(KeyCode.G)) grenade = true;
+            if (Input.GetKeyDown(KeyCode.V)) knife = true;
+            if (Input.GetKeyDown(KeyCode.H)) heal = true;
+            if (Input.GetKeyDown(KeyCode.F)) skill = true;
+            if (Input.GetKeyDown(KeyCode.Alpha1)) slot = 1; if (Input.GetKeyDown(KeyCode.Alpha2)) slot = 2; if (Input.GetKeyDown(KeyCode.Alpha3)) slot = 3;
+            float w = Input.mouseScrollDelta.y; if (Mathf.Abs(w) > 0.1f) slot = (me.Held + (w > 0 ? 2 : 1)) % 3 + 1;
         }
-
-        // ---------------- spells ----------------
-
-        int ButtonAt(Vector2 p)
-        {
-            for (int i = 0; i < Buttons; i++) if ((p - ButtonPos[i]).magnitude < ButtonRadius[i] * 1.14f) return i;
-            return -1;
-        }
-
-        void Begin(int button, Vector2 p, Duel d)
-        {
-            Aiming = button;
-            aimStart = aimNow = p;
-            heldSince = Time.unscaledTime;
-            Dragging = Cancelling = false;
-            // Spells without a direction do not need a second step.
-            Ability a = d.Fighters[0].Kit[button];
-            if (a.Aim == AimKind.Self || a.Effect == Effect.Roll || a.Effect == Effect.Dodge) { cast = new Command { Cast = button + 1 }; castUntil = Time.time + 0.3f; Aiming = -1; }
-        }
-
-        void Drag(Vector2 p, Duel d)
-        {
-            aimNow = p;
-            if (Aiming < 0) return;
-            Vector2 off = aimNow - aimStart;
-            if (off.magnitude > 18 * Unit) Dragging = true;
-            Cancelling = Dragging && (p - CancelPos).magnitude < CancelRadius * 1.3f;
-            Fighter me = d.Fighters[0];
-            Ability a = me.Kit[Aiming];
-            float range = Mathf.Max(1.5f, a.Range);
-            Vector2 v = Vector2.ClampMagnitude(off / (105 * Unit), 1);
-            // Lines always show their full length; places on the ground follow the thumb.
-            AimPoint = Dragging ? (a.Aim == AimKind.Direction ? new V2(v.normalized.x, v.normalized.y) * range : new V2(v.x, v.y) * range) : d.AimOf(me, a, new Command());
-        }
-
-        void Release()
-        {
-            if (Aiming < 0) return;
-            if (!Cancelling)
-            {
-                cast = new Command { Cast = Aiming + 1, HasAim = Dragging, Aim = AimPoint };
-                castUntil = Time.time + 0.3f;
-            }
-            Aiming = -1;
-            Dragging = Cancelling = false;
-        }
-
-        // Show the shape as soon as the player holds the button.
-        public bool Preview { get { return Aiming >= 0 && (Dragging || Held > TapTime); } }
 
         // ---------------- one tick ----------------
 
-        public Command Get(Duel d)
+        public Command Get(Soldier me, bool enemyInFront)
         {
-            Fighter me = d.Fighters[0];
-            Vector2 m = StickOn ? (StickKnob - StickCentre) / StickRadius : new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+            Vector2 m = StickOn ? (StickKnob - StickCentre) / StickRadius : Desk ? new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical")) : Vector2.zero;
+            if (Pad.Move.sqrMagnitude > 0.04f) m = Pad.Move;
             m = Vector2.ClampMagnitude(m, 1);
-            float dead = Settings.Dead, len = m.magnitude;
-            m = len <= dead ? Vector2.zero : m / len * ((len - dead) / (1 - dead));
-            var c = new Command { Move = new V2(m.x, m.y), Reload = reload, Swap = swap };
-            reload = swap = false;
-            if (me.Armed)
-            {
-                GunDef g = me.Gun;
-                if (FireOn && FireDrag) { c.Look = GunLook; c.Fire = !Heavy(g); }
-                else if (FireOn) c.Fire = Time.unscaledTime - fireSince > 0.13f;
-                else if (Time.time < shotUntil) { c.Look = shot; c.Fire = true; if (me.GunCd <= 0 && me.Reloading <= 0 && me.Swapping <= 0 && me.Ammo[me.Held] > 0) shotUntil = 0; }
-                else if (Time.time < fireUntil) c.Fire = true;
-                else if (Desk && Input.touchCount == 0 && mouseAim) { c.Look = GunLook; c.Fire = true; }
-                else if (Settings.AutoFire && Aiming < 0 && d.GunTarget(me, g.Range) != null) c.Fire = true;
-            }
-            // A press is remembered for a moment, so tapping slightly early still works. Nothing is spent on a cancelled aim.
-            if (cast.Cast > 0 && Time.time > castUntil) cast.Cast = 0;
-            if (cast.Cast > 0 && d.Ready(me, cast.Cast - 1)) { c.Cast = cast.Cast; c.HasAim = cast.HasAim; c.Aim = cast.Aim; cast.Cast = 0; }
+            float dead = Settings.Dead, len = m.magnitude; m = len <= dead ? Vector2.zero : m / len * ((len - dead) / (1 - dead));
+            bool fire = this[Key.Fire].Down || this[Key.Fire2].Down || Pad.Fire || Settings.AutoFire && enemyInFront && me.Held < 2 && me.Reloading <= 0;
+            if (me.Held == 2 || me.Reloading > 0 && me.Gun.Scope) Aiming = false;
+            bool sprint = SprintLock || Desk && Input.GetKey(KeyCode.LeftShift) || Pad.Sprint || !Desk && StickOn && len > 0.98f && m.y > 0.86f;
+            if (sprint && m.y > 0.55f && !fire) { if (Stance > 0 && (SprintLock || Pad.Sprint)) Stance = 0; }
+            var c = new Command { X = m.x, Z = m.y, Yaw = Yaw * Mathf.Deg2Rad, Pitch = Pitch * Mathf.Deg2Rad, Stance = (byte)Stance, Slot = (byte)slot, Fire = fire, Aim = Aiming, Jump = jump, Sprint = sprint, Reload = reload, Throw = grenade, Melee = knife, Heal = heal, Skill = skill, Use = this[Key.Use].Down || Pad.Use };
+            slot = 0; jump = reload = grenade = knife = heal = skill = false;
             return c;
         }
     }
 
-    // Draws where a spell or a shot will land while you aim.
-    public class AimView
+    // Xbox, PlayStation and other controllers over Bluetooth or cable. The axes are set up by ProjectSetup.
+    public static class Pad
     {
-        readonly GameObject shape, range, beam;
-        readonly Material mat, rangeMat, beamMat;
-        public AimView()
+        public static bool Active; public static Vector2 Move; public static bool Fire, Sprint, Use;
+        static bool aimWas;
+        static float Axis(string n) { try { return Input.GetAxisRaw(n); } catch (System.ArgumentException) { return 0; } }
+        public static void Read(Controls c, Soldier me, float zoom, float dt)
         {
-            mat = Look.Telegraph(Effects.Friendly);
-            mat.SetFloat("_Stripes", 0);
-            rangeMat = Look.Glow(new Color(0.4f, 0.75f, 1f, 0.35f), Art.RingTex);
-            beamMat = Look.Glow(new Color(0.5f, 0.85f, 1f, 0.5f), Art.Beam);
-            shape = Look.Decal("Aim", mat);
-            range = Look.Decal("Range", rangeMat);
-            beam = Look.Decal("Beam", beamMat);
-            foreach (GameObject g in new[] { shape, range, beam }) Object.DontDestroyOnLoad(g);
-            Hide();
-        }
-
-        public void Hide() { shape.SetActive(false); range.SetActive(false); beam.SetActive(false); }
-
-        // How far a bullet flies before it meets a wall.
-        static float Free(Duel d, V2 from, V2 dir, float most)
-        {
-            for (float s = 0.4f; s < most; s += 0.2f) if (d.HitsSolid(from + dir * s, 0.08f)) return s;
-            return most;
-        }
-
-        public void Show(Controls c, Duel d, Vector3 hero)
-        {
-            Fighter me = d.Fighters[0];
-            if (!me.Alive) { Hide(); return; }
-            if (c.Preview) { beam.SetActive(false); Spell(c, d, hero, me); return; }
-            shape.SetActive(false);
-            range.SetActive(false);
-            beam.SetActive(false);
-            if (!c.FireDrag || !me.Armed) return;
-            GunDef g = me.Gun;
-            V2 dir = c.GunLook.Norm;
-            Quaternion turn = Quaternion.LookRotation(new Vector3(dir.X, 0, dir.Z));
-            Color col = me.Reloading > 0 || me.Ammo[me.Held] <= 0 && g.Magazine > 0 ? new Color(1f, 0.5f, 0.35f, 0.4f) : new Color(0.55f, 0.88f, 1f, 0.55f);
-            if (g.Kind == GunKind.Lob)
-            {
-                shape.SetActive(true); range.SetActive(true);
-                range.transform.position = hero + Vector3.up * 0.06f; range.transform.localScale = Vector3.one * g.Range;
-                mat.color = col; mat.SetFloat("_Shape", 0); mat.SetFloat("_Fill", 0);
-                shape.transform.rotation = turn;
-                shape.transform.position = hero + new Vector3(c.GunLook.X, 0.07f, c.GunLook.Z); shape.transform.localScale = new Vector3(g.Radius, 1, g.Radius);
-            }
-            else if (g.Kind == GunKind.Pellets || g.Kind == GunKind.Arc || g.Kind == GunKind.Blade)
-            {
-                shape.SetActive(true);
-                mat.color = new Color(col.r, col.g, col.b, 0.42f); mat.SetFloat("_Shape", 4); mat.SetFloat("_Fill", 0);
-                mat.SetFloat("_Angle", g.Kind == GunKind.Pellets ? g.Spread * 1.25f : g.Kind == GunKind.Arc ? 0.3f : 0.7f);
-                shape.transform.rotation = turn;
-                shape.transform.position = hero + Vector3.up * 0.07f; shape.transform.localScale = Vector3.one * g.Range;
-            }
-            else
-            {
-                beam.SetActive(true);
-                float far = Free(d, me.Pos, dir, g.Range), wide = g.Kind == GunKind.Rail ? 0.16f : 0.1f + g.Spread * 2.2f;
-                beamMat.color = col;
-                beam.transform.rotation = turn;
-                beam.transform.position = hero + new Vector3(dir.X, 0, dir.Z) * (0.5f + (far - 0.5f) / 2) + Vector3.up * 0.09f;
-                beam.transform.localScale = new Vector3(wide, 1, (far - 0.5f) / 2);
-            }
-        }
-
-        void Spell(Controls c, Duel d, Vector3 hero, Fighter me)
-        {
-            Ability a = me.Kit[c.Aiming];
-            Vector3 aim = new Vector3(c.AimPoint.X, 0, c.AimPoint.Z), dir = aim.sqrMagnitude > 0.01f ? aim.normalized : Vector3.forward;
-            shape.SetActive(true);
-            range.SetActive(true);
-            range.transform.position = hero + Vector3.up * 0.06f;
-            range.transform.localScale = Vector3.one * Mathf.Max(1, a.Range);
-            bool ready = d.Ready(me, c.Aiming), inside = d.Arena.Contains(me.Pos + c.AimPoint);
-            mat.color = c.Cancelling || !inside && a.Aim != AimKind.Direction ? new Color(1f, 0.35f, 0.3f, 0.7f) : ready ? new Color(0.35f, 0.85f, 1f, 0.8f) : new Color(0.7f, 0.7f, 0.75f, 0.5f);
-            mat.SetFloat("_Fill", 0);
-            Transform t = shape.transform;
-            t.rotation = Quaternion.LookRotation(dir);
-            bool cone = a.Effect == Effect.FlameFan || a.Effect == Effect.Gust || a.Effect == Effect.ShieldBash || a.Effect == Effect.TripleShot;
-            if (a.Aim == AimKind.Point)
-            {
-                mat.SetFloat("_Shape", 0);
-                float r = a.Radius > 0 ? a.Radius : 1.2f;
-                t.position = hero + aim + Vector3.up * 0.07f;
-                t.localScale = new Vector3(r, 1, r);
-            }
-            else if (a.Aim == AimKind.Wall)
-            {
-                mat.SetFloat("_Shape", 1);
-                mat.SetFloat("_Aspect", 0.25f);
-                t.position = hero + (aim.magnitude < 1.2f ? dir * 1.2f : aim) + Vector3.up * 0.07f;
-                t.localScale = new Vector3(2.2f, 1, 0.55f);
-            }
-            else if (cone)
-            {
-                mat.SetFloat("_Shape", 4);
-                mat.SetFloat("_Angle", a.Effect == Effect.TripleShot ? 0.24f : a.Effect == Effect.Gust || a.Effect == Effect.ShieldBash ? 1.15f : a.Radius);
-                t.position = hero + Vector3.up * 0.07f;
-                t.localScale = Vector3.one * a.Range;
-            }
-            else
-            {
-                mat.SetFloat("_Shape", 1);
-                float width = a.Effect == Effect.FalconDive ? a.Radius : Mathf.Max(0.35f, Mathf.Min(0.6f, a.Radius));
-                mat.SetFloat("_Aspect", a.Range / (2 * width));
-                t.position = hero + dir * (a.Range / 2) + Vector3.up * 0.07f;
-                t.localScale = new Vector3(width, 1, a.Range / 2);
-            }
+            string[] names = Input.GetJoystickNames(); bool any = false; foreach (string n in names) if (!string.IsNullOrEmpty(n)) any = true;
+            Fire = Use = false; if (!any) { Active = false; Move = Vector2.zero; Sprint = false; return; }
+            Move = new Vector2(Axis("PadX"), Axis("PadY")); var look = new Vector2(Axis("PadLookX"), Axis("PadLookY"));
+            if (Move.magnitude > 0.2f || look.magnitude > 0.2f) Active = true;
+            float l = look.magnitude; if (l > 0.12f) { look *= (l - 0.12f) / 0.88f * (0.4f + 0.6f * l); c.Yaw += look.x * 210 * Settings.CameraSpeed * zoom * dt; c.Pitch += look.y * 150 * Settings.CameraSpeed * zoom * dt; }
+            Fire = Axis("PadFire") > 0.4f || Input.GetKey(KeyCode.JoystickButton5); bool aim = Axis("PadAim") > 0.4f;
+            if (aim != aimWas) { c.Aiming = aim; aimWas = aim; }
+            if (Input.GetKeyDown(KeyCode.JoystickButton0)) c.Press(Controls.Key.Jump, me);
+            if (Input.GetKeyDown(KeyCode.JoystickButton1)) c.Press(c.Stance == 1 ? Controls.Key.Prone : Controls.Key.Crouch, me);
+            if (Input.GetKeyDown(KeyCode.JoystickButton2)) c.Press(Controls.Key.Reload, me);
+            if (Input.GetKeyDown(KeyCode.JoystickButton3)) c.Press(Controls.Key.Swap, me);
+            if (Input.GetKeyDown(KeyCode.JoystickButton4)) c.Press(Controls.Key.Skill, me);
+            if (Input.GetKeyDown(KeyCode.JoystickButton9)) c.Press(Controls.Key.Knife, me);
+            Use = Input.GetKey(KeyCode.JoystickButton2);
+            if (Input.GetKeyDown(KeyCode.JoystickButton8)) Sprint = !Sprint; if (Move.y < 0.4f) Sprint = false;
+            if (Fire || aim || Input.anyKeyDown && Active) Active = true;
         }
     }
 }

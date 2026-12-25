@@ -6,597 +6,303 @@ using Xunit.Abstractions;
 
 namespace RuneTrap.Tests;
 
-public class CombatTests(ITestOutputHelper output)
+// Helpers for all rule tests.
+public static class Lab
 {
-    static Duel Fight(ClassId a, ClassId b, Loadout? la = null, Loadout? lb = null, float gap = 2)
+    // An empty flat field, 100 m in every direction.
+    public static MapDef Field(params Box[] boxes)
     {
-        var d = new Duel(Build.Fair(a, la ?? Loadout.Starter), Build.Fair(b, lb ?? Loadout.Starter), Arenas.Court, 0);
-        d.Fighters[0].Pos = new V2(0, -gap / 2);
-        d.Fighters[1].Pos = new V2(0, gap / 2);
-        return d;
+        var m = new MapDef { Id = 99, Key = "field", Name = "Field", HalfX = 100, HalfZ = 100, Boxes = boxes, Ramps = [], Picks = [], Spawns = [[new V3(0, 0, -10)], [new V3(0, 0, 10)], [new V3(0, 0, -10), new V3(0, 0, 10)]], Posts = [], Sites = [] };
+        return m;
     }
 
-    static void Run(Duel d, float seconds, Command a = default, Command b = default)
+    public static Fight Duel(float gap, string gunA = "ak47", string gunB = "ak47", MapDef? map = null, int manA = 4, int manB = 4)
     {
-        for (int i = 0; i < seconds * 30 && !d.Over; i++) { d.Step(a, b); a.Cast = 0; b.Cast = 0; }
-    }
-
-    static Loadout Kit(int a, int b, int c, int passive = -1) { Loadout l = Loadout.Starter; l.A = a; l.B = b; l.C = c; l.Passive = passive; return l; }
-    static Command Cast(int button, float x = 0, float z = 1) => new() { Cast = button, HasAim = true, Aim = new V2(x, z) };
-
-    [Fact]
-    public void Every_unit_has_its_own_number()
-    {
-        Assert.Equal(Units.All.Length, Units.All.Select(u => u.Uid).Distinct().Count());
-        Assert.All(Units.All, u => Assert.Same(u, Units.Get(u.Uid)));
-    }
-
-    [Fact]
-    public void A_spell_costs_mana_and_waits_for_its_cooldown()
-    {
-        Duel d = Fight(ClassId.Flamecaller, ClassId.Guardian, gap: 8);
-        Fighter f = d.Fighters[0];
-        float mana = f.Mana;
-        d.Step(Cast(1, 0, 8), default);
-        Assert.InRange(mana - f.Mana, 19, 20.1);
-        Assert.False(d.Ready(f, 0));
-        Run(d, Classes.Get(ClassId.Flamecaller).Abilities[0].Cooldown + 0.2f);
-        Assert.True(d.Ready(f, 0));
-    }
-
-    [Fact]
-    public void Shield_blocks_with_the_strength_stored_at_the_cast_in_any_slot()
-    {
-        foreach (var l in new[] { Loadout.Starter, Loadout.Starter.With(0, 2) })
+        var f = new Fight(map ?? Field());
+        for (int i = 0; i < 2; i++)
         {
-            Duel d = Fight(ClassId.Guardian, ClassId.Hunter, l, gap: 9);
-            d.Step(Cast(l.A == 2 ? 1 : 3), default);
-            Fighter g = d.Fighters[0];
-            float hp = g.Hp;
-            d.Hurt(g, 100, School.Physical, null);
-            Assert.InRange(hp - g.Hp, 44.9, 45.1);
+            var s = new Soldier { Index = i, Team = i }; PlayerInfo p = PlayerInfo.Plain("P" + i, i == 0 ? manA : manB);
+            Weapon w = Weapons.Get(i == 0 ? gunA : gunB)!; p.Arms[w.Slot] = w.Id; s.Arm(p); f.Soldiers.Add(s);
+            s.Fresh(new V3(0, 0, i == 0 ? 0 : gap), i == 0 ? 0 : Num.Pi); s.Safe = 0; s.Held = w.Slot > 2 ? 0 : w.Slot;
         }
+        return f;
     }
 
-    [Fact]
-    public void Charge_uses_its_own_power_in_any_slot()
+    // The view that puts the crosshair on this point.
+    public static (float yaw, float pitch) At(Fight f, Soldier s, V3 target)
     {
-        float Damage(Loadout l, int button)
-        {
-            Duel d = Fight(ClassId.Guardian, ClassId.Hunter, l, gap: 5);
-            d.Fighters[0].AttackCd = 99;
-            d.Fighters[1].AttackCd = 99;
-            Run(d, 0.6f, Cast(button, 0, 5));
-            return d.Fighters[1].Taken;
-        }
-        float first = Damage(Loadout.Starter, 1), last = Damage(Kit(1, 2, 0), 3);
-        Assert.True(first > 0);
-        Assert.Equal(first, last, 3);
+        float yaw = s.Yaw, pitch = 0;
+        for (int i = 0; i < 6; i++) { V3 d = target - f.Shoulder(s, yaw); yaw = (float)Math.Atan2(d.X, d.Z); pitch = (float)Math.Atan2(d.Y, d.Flat.Len); }
+        return (yaw, pitch);
     }
 
-    [Fact]
-    public void Stuns_get_shorter_and_never_become_a_chain()
-    {
-        Duel d = Fight(ClassId.Guardian, ClassId.Hunter, gap: 9);
-        Fighter f = d.Fighters[1];
-        float held = 0;
-        for (int i = 0; i < 240; i++)       // somebody stuns for one second, all the time, for eight seconds
-        {
-            d.Apply(f, Status.Stun, 1, 0, d.Fighters[0]);
-            if (f.Stun > 0) held += Duel.Tick;
-            d.Step(default, default);
-        }
-        Assert.InRange(held, 0.5, 1.9);
-    }
+    public static Command Aim(Fight f, Soldier s, V3 target, bool fire = false, byte stance = 0) { var (y, p) = At(f, s, target); return new Command { Yaw = y, Pitch = p, Fire = fire, Aim = true, Stance = stance }; }
 
-    [Fact]
-    public void A_stun_interrupts_a_cast()
+    // Aims for a moment, then pulls the trigger once.
+    public static List<Event> Shoot(Fight f, V3 target, byte stance = 0, float seconds = 1)
     {
-        Duel d = Fight(ClassId.Hunter, ClassId.Guardian, Kit(3, 1, 2), gap: 8);
-        d.Step(Cast(1, 0, 8), default);
-        Assert.True(d.Fighters[0].Casting);
-        d.Apply(d.Fighters[0], Status.Stun, 0.5f, 0, d.Fighters[1]);
-        Assert.False(d.Fighters[0].Casting);
-        Run(d, 1);
-        Assert.Equal(0, d.Fighters[1].Taken, 3);
+        var all = new List<Event>(); Soldier a = f.Soldiers[0];
+        for (int i = 0; i < seconds * 30; i++) { a.Input = Aim(f, a, target, false, stance); f.Step(); }
+        a.Input = Aim(f, a, target, true, stance); f.Step(); all.AddRange(f.Events);
+        a.Input = Aim(f, a, target, false, stance); f.Step(); all.AddRange(f.Events);
+        return all;
     }
-
-    [Fact]
-    public void Counterguard_turns_one_hit_back()
-    {
-        Duel d = Fight(ClassId.Guardian, ClassId.Hunter, Kit(5, 1, 2), gap: 9);
-        d.Step(Cast(1), default);
-        d.Hurt(d.Fighters[0], 50, School.Physical, d.Fighters[1]);
-        Assert.True(d.Fighters[1].Taken > 20);
-        Assert.InRange(d.Fighters[0].Taken, 19, 21);
-        Assert.False(d.Fighters[0].Has(Status.Reflect));
-    }
-
-    [Fact]
-    public void Nobody_walks_through_walls_or_out_of_the_arena()
-    {
-        foreach (ArenaDef arena in Arenas.All)
-        {
-            var d = new Duel(Build.Fair(ClassId.Hunter, Loadout.Starter), Build.Fair(ClassId.Guardian, Loadout.Starter), arena, Duel.NoRing);
-            var rng = new Random(5);
-            var move = new V2(1, 0);
-            for (int i = 0; i < 3000 && !d.Over; i++)
-            {
-                if (i % 20 == 0) move = new V2(1, 0).Turn((float)rng.NextDouble() * 6.28f);
-                d.Step(new Command { Move = move, Cast = i % 50 == 0 ? 5 : 0 }, default);
-                Fighter f = d.Fighters[0];
-                f.Hp = f.MaxHp;
-                d.Fighters[1].Hp = d.Fighters[1].MaxHp;
-                Assert.True(f.Pos.Len <= arena.Radius + 0.01f, arena.Name + ": outside");
-                foreach (Zone p in d.Pillars) Assert.True((p.Pos - f.Pos).Len > p.Radius * 0.6f, arena.Name + ": inside a wall");
-            }
-        }
-    }
-
-    [Fact]
-    public void A_dash_does_not_jump_over_a_wall()
-    {
-        Duel d = Fight(ClassId.Flamecaller, ClassId.Guardian, gap: 9);
-        Fighter g = d.Fighters[1];
-        d.Fighters[0].Pos = new V2(0, 0);
-        g.Pos = new V2(0, 6);
-        d.Step(Cast(3, 0, 3), new Command());
-        Assert.Contains(d.Zones, z => z.Kind == ZoneKind.Wall);
-        Run(d, 0.8f, default, Cast(1, 0, -6));
-        Assert.True(g.Pos.Z > 3, "the guardian passed the rune wall");
-    }
-
-    [Fact]
-    public void Walking_starts_and_stops_quickly_and_diagonals_are_not_faster()
-    {
-        Duel d = Fight(ClassId.Hunter, ClassId.Guardian, gap: 9);
-        Fighter f = d.Fighters[0];
-        f.Pos = new V2(-2, -8);
-        V2 from = f.Pos;
-        for (int i = 0; i < 30; i++) d.Step(new Command { Move = new V2(1, 1) }, default);
-        Assert.InRange((f.Pos - from).Len, f.Class.Speed * 0.85, f.Class.Speed * 1.001);
-        for (int i = 0; i < 5; i++) d.Step(default, default);
-        Assert.Equal(0, f.Vel.Len, 3);
-    }
-
-    [Fact]
-    public void Shockwaves_have_gaps_and_can_be_dodged()
-    {
-        var z = new Zone { Pos = new V2(0, 0), Dir = new V2(0, 1), Radius = 8, Length = 3 };
-        Assert.True(Duel.InRingGap(z, new V2(0, 3)));
-        Assert.False(Duel.InRingGap(z, new V2(0, -3)));
-    }
-
-    [Fact]
-    public void Every_hero_spell_can_be_cast_and_does_something()
-    {
-        foreach (ClassInfo c in Classes.All)
-            for (int a = 0; a < 7; a++)
-            {
-                Loadout l = a < 6 ? Kit(a, (a + 1) % 6, (a + 2) % 6) : Loadout.Starter;
-                Duel d = Fight(c.Id, ClassId.Guardian, l, gap: 2.2f);
-                Fighter f = d.Fighters[0];
-                f.Hp = f.MaxHp * 0.5f;
-                f.Cooldowns[3] = 0;
-                f.AttackCd = 99; d.Fighters[1].AttackCd = 99;
-                float hp = f.Hp;
-                int changes = 0;
-                d.Step(Cast(a < 6 ? 1 : 4, 0, 2.2f), default);
-                Assert.True(f.Mana < f.MaxMana, c.Name + " " + a + " was not cast");
-                for (int i = 0; i < 150 && !d.Over; i++)
-                {
-                    d.Step(default, i == 20 ? Cast(1, 0, -2) : default);
-                    if (d.Zones.Count > 0 || d.Shots.Count > 0 || d.Fighters.Count > 2 || f.Hp > hp || f.Shield > 0 || f.Has(Status.Reflect) || f.DashTime > 0 || d.Fighters[1].Time.Any(t => t > 0)) changes++;
-                }
-                Assert.True(changes > 0 || d.Fighters[1].Taken > 0, c.Name + ": spell " + a + " did nothing");
-            }
-    }
-
-    [Fact]
-    public void Bosses_change_phase_once_each_even_after_a_huge_hit()
-    {
-        foreach (ClassInfo boss in Monsters.Bosses)
-        {
-            var d = new Duel(Build.Fair(ClassId.Hunter, Loadout.Starter), null, Arenas.Court, Duel.NoRing) { AutoEnd = false };
-            Fighter b = d.AddUnit(boss, 10, Power.None, 1, new V2(0, 6));
-            d.Hurt(b, b.Hp * 0.9f, School.Physical, null);
-            int phases = 0;
-            for (int i = 0; i < 90; i++) { d.Step(); phases += d.Events.Count(e => e.Type == EventType.Phase); }
-            Assert.Equal(3, b.Phase);
-            Assert.Equal(1, phases);
-            Assert.Equal(3, boss.Phases.Length);
-            Assert.All(boss.Phases, p => Assert.All(p, slot => Assert.InRange(slot, 0, boss.Abilities.Length - 1)));
-        }
-    }
-
-    [Fact]
-    public void The_same_input_gives_the_same_fight()
-    {
-        string Play()
-        {
-            Duel d = Fight(ClassId.Shaman, ClassId.Flamecaller, gap: 8);
-            var a = new Bot(0.8f, 1);
-            var b = new Bot(0.8f, 2);
-            for (int i = 0; i < 1500 && !d.Over; i++) d.Step(a.Think(d, 0), b.Think(d, 1));
-            var c = new Codec(d);
-            c.AfterTick();
-            return Convert.ToHexString(c.Write(0, null, null));
-        }
-        Assert.Equal(Play(), Play());
-    }
+    public static void Run(Fight f, float seconds, Command a = default, Command b = default) { for (int i = 0; i < seconds * 30; i++) { f.Soldiers[0].Input = a; if (f.Soldiers.Count > 1) f.Soldiers[1].Input = b; f.Step(); } }
 }
 
-public class NetworkTests
+public class ShotTests(ITestOutputHelper output)
 {
-    [Fact]
-    public void A_mission_message_carries_its_markers_and_the_hero()
-    {
-        var e = new Encounter(Missions.All[1], Build.Fair(ClassId.Hunter, Loadout.Starter), 5);
-        var feed = new SoloFeed(e);
-        var guest = new Guest(Build.Fair(ClassId.Hunter, Loadout.Starter), Missions.All[1].Arena);
-        for (int i = 0; i < 200; i++)
-        {
-            e.Step(default);
-            byte[] m = feed.AfterTick(0);
-            if (m != null) guest.Snapshot(new BinaryReader(new MemoryStream(m)));
-        }
-        Assert.Equal(e.Markers.Count, guest.Field.Markers.Count);
-        Assert.Equal(e.Duel.Fighters.Count, guest.Duel.Fighters.Count);
-        Assert.Equal(e.StatusLine(), guest.Field.Line);
-        Assert.Equal(e.Hero.Pos.Z, guest.Duel.Fighters[0].Pos.Z, 1);
-    }
-
-    [Fact]
-    public void Commands_cannot_break_the_speed_limit_or_invent_buttons()
-    {
-        byte[] m = CommandCodec.Write(new Command { Move = new V2(1, 1), Cast = 2, HasAim = true, Aim = new V2(3.21f, -4), Fire = true, Swap = true, Look = new V2(5, 1) }, 777);
-        Command c = CommandCodec.Read(new BinaryReader(new MemoryStream(m)), true, out ushort number);
-        Assert.Equal(777, number);
-        Assert.InRange(c.Move.Len, 0.99, 1.001);
-        Assert.Equal(-3.21f, c.Aim.X, 2);
-        Assert.Equal(-5, c.Look.X, 2);
-        Assert.True(c.Fire && c.Swap && !c.Reload);
-        m[2] = 7;
-        Assert.Throws<InvalidDataException>(() => CommandCodec.Read(new BinaryReader(new MemoryStream(m)), false, out _));
-    }
-
-    [Fact]
-    public void Illegal_player_data_is_refused()
-    {
-        var p = new PlayerInfo { Class = ClassId.Hunter, Outfit = 0, Wings = 20, Aura = 30, Spells = 60, Title = 70, Skin = 80, Loadout = Loadout.Starter, Name = "Ann" };
-        Assert.Equal("Ann", PlayerInfo.Read(new BinaryReader(new MemoryStream(p.Write()))).Name);
-        p.Loadout = Loadout.Starter.Arm(Guns.Sidewinder, Guns.Warden);       // a pistol in the wrong place
-        Assert.Throws<InvalidDataException>(() => PlayerInfo.Read(new BinaryReader(new MemoryStream(p.Write()))));
-        Loadout twice = Loadout.Starter;
-        twice.B = twice.A;
-        p.Loadout = twice;
-        Assert.Throws<InvalidDataException>(() => PlayerInfo.Read(new BinaryReader(new MemoryStream(p.Write()))));
-        byte[] old = p.Write();
-        old[0] = 1;
-        Assert.Throws<VersionException>(() => PlayerInfo.Read(new BinaryReader(new MemoryStream(old))));
-    }
-}
-
-public class MissionTests(ITestOutputHelper output)
-{
-    [Fact]
-    public void There_are_thirty_missions_with_different_goals()
-    {
-        Assert.Equal(30, Missions.All.Length);
-        Assert.Equal(5, Missions.All.Count(m => m.Boss >= 0));
-        Assert.True(Missions.All.Select(m => m.Objective).Distinct().Count() >= 11);
-        Assert.True(Missions.All.Select(m => m.Second.Text + m.Third.Text).Distinct().Count() >= 20);
-        Assert.All(Missions.All, m => Assert.NotEmpty(m.Story));
-    }
-
-    // Plays every mission with a bot that also knows how to follow objectives.
-    [Fact]
-    public void Every_mission_can_end_and_can_be_won()
-    {
-        var never = new List<string>();
-        for (int i = 0; i < Missions.All.Length; i++)
-        {
-            Mission m = Missions.All[i];
-            int wins = 0; float time = 0;
-            const int tries = 12;
-            for (int g = 0; g < tries; g++)
-            {
-                var id = (ClassId)(g % 4);
-                var hero = new Build { Class = Classes.Get(id), Progress = Progress.Typical(m.Level + 2), Gear = new Power(1.1f + 0.012f * i, 1.1f + 0.012f * i), Loadout = Loadout.Starter };
-                var e = new Encounter(m, hero, (uint)(g + 1));
-                var bot = new Bot(0.95f, g + 5);
-                int ticks = 0;
-                while (!e.Duel.Over && ticks++ < 30 * 400) e.Step(Follow(e, bot));
-                Assert.True(e.Duel.Over, m.Name + " never ends");
-                if (e.Won) wins++;
-                time += e.Clock;
-            }
-            output.WriteLine($"{i + 1,2} {m.Name,-24} {m.Objective,-10} won {wins}/{tries}, {time / tries:0}s");
-            if (wins == 0) never.Add(m.Name);
-        }
-        Assert.True(never.Count == 0, "Never won: " + string.Join(", ", never));
-    }
-
-    static Command Follow(Encounter e, Bot bot)
-    {
-        Command c = bot.Think(e.Duel, 0);
-        V2? goal = null;
-        for (int i = 0; i < e.Markers.Count; i++)
-            if (!e.Markers[i].Done && e.Open(i) && (goal == null || (e.Markers[i].Pos - e.Hero.Pos).Len < (goal.Value - e.Hero.Pos).Len)) goal = e.Markers[i].Pos;
-        if (e.Mission.Objective == Objective.Escort && e.Ally != null) goal = e.Ally.Pos + new V2(0, 1);
-        if (goal == null) return c;
-        V2 to = goal.Value - e.Hero.Pos;
-        V2 dir = to.Norm;
-        if (e.Duel.HitsSolid(e.Hero.Pos + dir * 0.8f, e.Hero.Body)) dir = (dir * 0.3f + dir.Side).Norm;
-        c.Move = to.Len > 0.4f ? dir : new V2(0, 0);
-        return c;
-    }
-
-    [Fact]
-    public void Mission_portals_do_not_flood_the_field()
-    {
-        foreach (Mission m in Missions.All.Where(m => m.Objective == Objective.Portals))
-        {
-            var e = new Encounter(m, Build.Fair(ClassId.Guardian, Loadout.Starter), 3);
-            for (int i = 0; i < 30 * 90; i++)
-            {
-                e.Hero.Hp = e.Hero.MaxHp;
-                e.Step(default);
-                // The limit, one wave unit and the pair that this unit may call itself.
-                Assert.True(e.Duel.Fighters.Count(f => f.Team == 1 && f.Alive && !f.Class.Fixed) <= Duel.PortalCrowd + 4, m.Name);
-            }
-        }
-    }
-
-    [Fact]
-    public void A_first_win_pays_full_and_a_replay_half_and_stars_only_grow()
-    {
-        var p = new Profile();
-        p.Choose(ClassId.Hunter);
-        Reward first = p.FinishMission(0, 1 | 2), again = p.FinishMission(0, 1);
-        Assert.True(first.FirstClear);
-        Assert.False(again.FirstClear);
-        Assert.Equal(Missions.All[0].Gold, first.Gold);
-        Assert.Equal(Missions.All[0].Gold / 2, again.Gold);
-        Assert.Equal(3, p.Stars[0]);
-        Assert.Equal(0, p.FinishMission(5, 7).Gold);        // still locked
-    }
-
-    [Fact]
-    public void A_boss_trophy_and_its_item_come_once()
-    {
-        var p = new Profile();
-        p.Choose(ClassId.Shaman);
-        for (int i = 0; i < 5; i++) p.FinishMission(i, 1);
-        Reward a = p.FinishMission(5, 1), b = p.FinishMission(5, 1);
-        Assert.True(a.Trophy && a.Item.HasValue);
-        Assert.True(!b.Trophy && !b.Item.HasValue);
-        Assert.Equal(1, p.TrophyCount);
-    }
-}
-
-public class ProfileTests
-{
-    static Profile Copy(Profile p, Dictionary<string, int> save = null)
-    {
-        save ??= new();
-        p.Save((k, v) => save[k] = v);
-        var q = new Profile();
-        q.Load((k, d) => save.TryGetValue(k, out int v) ? v : d);
-        return q;
-    }
-
-    [Fact]
-    public void The_vocation_is_chosen_once()
-    {
-        var p = new Profile();
-        Assert.False(p.Equip(0, 1));
-        Assert.True(p.Choose(ClassId.Guardian));
-        Assert.False(p.Choose(ClassId.Hunter));
-        Assert.False(p.ChooseFromOldSave(ClassId.Hunter, (_, d) => d));
-        Assert.Equal(0, p.Vocation);
-        Assert.Equal(0, Copy(p).Vocation);
-    }
-
-    [Fact]
-    public void Equipment_of_another_class_or_a_higher_level_is_refused()
-    {
-        var p = new Profile { Gold = 100000 };
-        p.Choose(ClassId.Hunter);
-        Assert.False(p.Buy(Items.IdOf(ItemSlot.Weapon, 0, ClassId.Guardian), false));
-        Assert.False(p.Buy(Items.IdOf(ItemSlot.Weapon, 3, ClassId.Hunter), false));
-        p.Hero.Level = 20;
-        Assert.True(p.Buy(Items.IdOf(ItemSlot.Weapon, 3, ClassId.Hunter), false));
-        Assert.True(p.Wear(p.Bag.Count - 1));
-        Assert.True(p.TotalPower().Damage > 1.3f);
-        Assert.False(p.Salvage(p.Bag.Count - 1));       // worn
-    }
-
-    [Fact]
-    public void Skills_need_their_level_and_cannot_be_doubled()
-    {
-        var p = new Profile();
-        p.Choose(ClassId.Shaman);
-        Assert.False(p.Equip(0, 3));
-        p.Hero.Level = 7;
-        Assert.True(p.Equip(0, 3));
-        Assert.True(p.Equip(1, 3));
-        Assert.Equal(3, new[] { p.Loadout.A, p.Loadout.B, p.Loadout.C }.Distinct().Count());
-        Assert.True(p.ChoosePassive(1));
-        Assert.False(p.ChooseTalent(0, 1));
-    }
-
-    [Fact]
-    public void A_full_save_is_the_same_after_loading()
-    {
-        var p = new Profile { Gold = 5000, Iron = 200, Dust = 50 };
-        p.Choose(ClassId.Flamecaller);
-        p.Hero.Level = 30;
-        p.Buy(Items.IdOf(ItemSlot.Ring, 2, ClassId.Flamecaller), false);
-        p.Wear(2);
-        Assert.True(p.Upgrade(2));
-        p.Train(1);
-        p.ChooseTalent(0, 2); p.ChooseTalent(1, 1); p.ChooseTalent(2, 1);
-        p.BuyLook(1); p.WearLook(1);
-        p.FinishMission(0, 7);
-        p.NewDay(20000);
-        var a = new Dictionary<string, int>(); var b = new Dictionary<string, int>();
-        Profile q = Copy(p, a);
-        q.Save((k, v) => b[k] = v);
-        Assert.Equal(a, b);
-        Assert.Equal(p.TotalPower().Crit, q.TotalPower().Crit);
-    }
+    static V3 Mid(Soldier s, Part p) { var j = new V3[17]; Body.Joints(s.Now(0), j); return p == Part.Head ? j[Body.Head] : s.Pos + new V3(0, Body.Height(s.Low) * (p == Part.Chest ? 0.74f : p == Part.Leg ? 0.25f : 0.58f), 0); }
 
     [Theory]
-    [InlineData(0), InlineData(1), InlineData(2), InlineData(3), InlineData(4), InlineData(5), InlineData(6), InlineData(7), InlineData(8), InlineData(9), InlineData(10), InlineData(11), InlineData(12)]
-    public void The_oldest_saves_keep_their_wins(int done)
+    [InlineData(3), InlineData(12), InlineData(40)]
+    public void The_bullet_goes_where_the_crosshair_is(float gap)
     {
-        var save = new Dictionary<string, int> { ["missions"] = done, ["gold"] = 777, ["c1.level"] = 9, ["c1.own0"] = 6, ["c1.worn0"] = 2, ["c1.own2"] = 2, ["c1.worn2"] = 1, ["c2.level"] = 4 };
-        int Get(string k, int d) => save.TryGetValue(k, out int v) ? v : d;
-        var p = new Profile();
-        p.Load(Get);
-        Assert.Equal(-1, p.Vocation);
-        Assert.Equal(777, p.Gold);
-        Assert.Equal(done, p.StarCount);        // one star for every old win, no free gold
-        for (int c = 0; c < done / 3; c++) Assert.True(p.Restored(c));
-        Assert.True(p.ChooseFromOldSave(ClassId.Hunter, Get));
-        Assert.Equal(9, p.Hero.Level);
-        Assert.Equal(3, p.Bag.Count(i => i.Info.Slot == ItemSlot.Weapon));
-        Assert.Equal(Rarity.Rare, p.WornIn(ItemSlot.Weapon).Value.Info.Rarity);
-        Assert.Equal(1, p.Wears[0]);
-        Profile again = Copy(p, save);
-        Assert.Equal(p.Bag.Count, again.Bag.Count);         // converting twice gives nothing twice
-        Assert.Equal(Rarity.Rare, again.WornIn(ItemSlot.Weapon).Value.Info.Rarity);
-        Assert.Equal(done, again.StarCount);
+        Fight f = Lab.Duel(gap, "awm"); Soldier v = f.Soldiers[1]; List<Event> e = Lab.Shoot(f, Mid(v, Part.Head));
+        Event hit = Assert.Single(e, x => x.Type == What.Hit); Assert.Equal((int)Part.Head, hit.Kind); Assert.False(v.Alive);
+        f = Lab.Duel(gap, "m4a1"); v = f.Soldiers[1]; e = Lab.Shoot(f, Mid(v, Part.Chest)); hit = Assert.Single(e, x => x.Type == What.Hit);
+        Assert.True(hit.Kind is (int)Part.Chest or (int)Part.Arm, ((Part)hit.Kind).ToString()); Assert.True((hit.Pos - Mid(v, Part.Chest)).Len < 0.5f);
     }
 
+    // The user's most important wish: the body is the target, not a circle around it.
     [Theory]
-    [InlineData(0), InlineData(1), InlineData(2), InlineData(3), InlineData(5), InlineData(8), InlineData(11), InlineData(12)]
-    public void An_old_save_keeps_its_road_open_however_often_it_is_loaded(int done)
+    [InlineData(5), InlineData(20)]
+    public void A_shot_next_to_the_body_hits_nothing(float gap)
     {
-        var save = new Dictionary<string, int> { ["missions"] = done, ["trophies"] = (1 << (done / 3)) - 1 };
-        int Get(string k, int d) => save.TryGetValue(k, out int v) ? v : d;
-        var p = new Profile();
-        for (int i = 0; i < 3; i++)
+        foreach (V3 off in new[] { new V3(0.62f, 1.2f, 0), new V3(-0.62f, 1.2f, 0), new V3(0, 2.05f, 0), new V3(0.4f, 1.72f, 0), new V3(-0.4f, 1.72f, 0) })
         {
-            p.Load(Get);
-            Assert.Equal(done, p.StarCount);
-            Assert.Equal(done, p.Stats[(int)Stat.Missions]);
-            Assert.Equal(done / 3, p.TrophyCount);
-            p.Save((k, v) => save[k] = v);
-        }
-        for (int c = 0; c < done / 3; c++) Assert.True(p.Restored(c));
-        int next = done / 3 * 6;
-        Assert.True(p.Open(next));                                          // the chapter that was open stays open
-        if (done % 3 == 2) for (int s = 0; s < 6; s++) Assert.True(p.Open(next + s));      // and so does its boss
-        Assert.True(p.Next >= next);                                        // the map does not send a veteran back
-    }
-
-    [Fact]
-    public void A_damaged_save_never_crashes_or_picks_a_class()
-    {
-        var rng = new Random(3);
-        for (int i = 0; i < 300; i++)
-        {
-            var p = new Profile();
-            p.Load((k, d) => k == "rt.hero" ? 99 : rng.Next(-5000, 5000));
-            Assert.Equal(-1, p.Vocation);
-            p = new Profile();
-            p.Load((k, d) => k == "rt.hero" ? 1 : rng.Next(-5000, 5000));
-            p.MissionBuild();
-            Assert.InRange(p.Hero.Level, 1, 100);
+            Fight f = Lab.Duel(gap, "awm"); Assert.DoesNotContain(Lab.Shoot(f, f.Soldiers[1].Pos + off), e => e.Type == What.Hit);
         }
     }
 
     [Fact]
-    public void Daily_rewards_come_once_and_turning_the_clock_back_does_not_help()
+    public void Head_counts_most_and_legs_least()
     {
-        var p = new Profile();
-        p.Choose(ClassId.Guardian);
-        p.NewDay(100);
-        Assert.True(p.ClaimLogin() > 0);
-        Assert.Equal(0, p.ClaimLogin());
-        p.NewDay(99);
-        Assert.Equal(0, p.ClaimLogin());
-        Assert.Equal(75, p.FirstWin());
-        Assert.Equal(0, p.FirstWin());
-        for (int i = 0; i < p.Stats.Length; i++) p.Stats[i] += 500;
-        Assert.True(p.ClaimQuest(0));
-        Assert.False(p.ClaimQuest(0));
-        Assert.True(p.ClaimAchievement(0));
-        Assert.False(p.ClaimAchievement(0));
+        float Hurt(float high) { Fight f = Lab.Duel(8, "m4a1"); Event e = Lab.Shoot(f, f.Soldiers[1].Pos + new V3(high < 0.6f ? 0.12f : 0, high, 0)).FirstOrDefault(x => x.Type == What.Hit); return e.Amount; }
+        float head = Hurt(1.68f), chest = Hurt(1.32f), leg = Hurt(0.4f); output.WriteLine($"head {head} chest {chest} leg {leg}");
+        Assert.True(head > chest * 2); Assert.True(chest > leg); Assert.True(leg > 0);
     }
 
     [Fact]
-    public void Gear_does_not_reach_equal_duels()
+    public void Who_lies_down_or_kneels_is_missed_by_a_shot_at_head_height()
     {
-        var p = new Profile { Gold = 100000 };
-        p.Choose(ClassId.Guardian);
-        p.Hero.Level = 60;
-        p.Buy(Items.IdOf(ItemSlot.Weapon, 5, ClassId.Guardian), false);
-        p.Wear(p.Bag.Count - 1);
-        Build b = p.FairBuild();
-        Assert.Equal(10, b.Progress.Level);
-        Assert.Equal(1, b.Gear.Damage);
-        Assert.All(b.Ranks, r => Assert.Equal(0, r));
+        foreach (byte low in new byte[] { 1, 2 })
+        {
+            Fight f = Lab.Duel(15, "awm"); for (int i = 0; i < 45; i++) { f.Soldiers[1].Input = new Command { Yaw = Num.Pi, Stance = low }; f.Step(); }
+            Assert.DoesNotContain(Lab.Shoot(f, f.Soldiers[1].Pos + new V3(0, 1.7f, 0)), e => e.Type == What.Hit);
+            Assert.Contains(Lab.Shoot(f, Mid(f.Soldiers[1], Part.Head), 0, 2), e => e.Type == What.Hit);
+        }
     }
 
     [Fact]
-    public void Rune_looks_cannot_be_bought_on_the_phone()
+    public void The_gun_points_up_and_down_too()
     {
-        var p = new Profile { Gold = 100000, Threads = 100 };
-        p.Choose(ClassId.Guardian);
-        foreach (Cosmetic c in Cosmetics.All.Where(c => c.Runes > 0)) { Assert.False(p.BuyLook(c.Id)); Assert.False(p.WeaveLook(c.Id)); Assert.False(p.WearLook(c.Id)); }
+        var tower = new Box { X0 = -3, X1 = 3, Z0 = 8, Z1 = 14, Y0 = 0, Y1 = 6 };
+        Fight f = Lab.Duel(9, "awm", map: Lab.Field(tower)); f.Soldiers[1].Pos = new V3(0, 6, 8.5f); f.Soldiers[1].Input = new Command { Yaw = Num.Pi };
+        Assert.Contains(Lab.Shoot(f, f.Soldiers[1].Pos + new V3(0, 1.6f, 0)), e => e.Type == What.Hit);
+        f = Lab.Duel(9, "awm", map: Lab.Field(new Box { X0 = -3, X1 = 3, Z0 = -5, Z1 = 0.6f, Y0 = 0, Y1 = 6 })); f.Soldiers[0].Pos = new V3(0, 6, 0);
+        Assert.Contains(Lab.Shoot(f, f.Soldiers[1].Pos + new V3(0, 1.3f, 0)), e => e.Type == What.Hit);
     }
 
     [Fact]
-    public void Live_balancing_is_limited_and_can_be_undone()
+    public void Walls_stop_bullets_and_a_window_does_not()
     {
-        Ability a = Classes.Get(ClassId.Flamecaller).Abilities[5];
-        float before = a.Power;
-        Balance.Apply(new Dictionary<string, float> { ["Ember Seal.power"] = 100, ["Nonsense.power"] = 2 });
-        Assert.Equal(before * 4, a.Power, 2);
-        Balance.Apply(new Dictionary<string, float>());
-        Assert.Equal(before, a.Power, 3);
+        Fight f = Lab.Duel(20, "awm", map: Lab.Field(new Box { X0 = -4, X1 = 4, Z0 = 9, Z1 = 9.4f, Y0 = 0, Y1 = 3 }));
+        Assert.DoesNotContain(Lab.Shoot(f, f.Soldiers[1].Pos + new V3(0, 1.4f, 0)), e => e.Type == What.Hit);
+        f = Lab.Duel(20, "awm", map: Lab.Field(new Box { X0 = -4, X1 = 4, Z0 = 9, Z1 = 9.4f, Y0 = 0, Y1 = 1.1f }, new Box { X0 = -4, X1 = 4, Z0 = 9, Z1 = 9.4f, Y0 = 2.1f, Y1 = 3 }));
+        Assert.Contains(Lab.Shoot(f, f.Soldiers[1].Pos + new V3(0, 1.4f, 0)), e => e.Type == What.Hit);
+    }
+
+    [Fact]
+    public void Nobody_shoots_through_the_wall_at_the_own_shoulder()
+    {
+        // The wall touches the right side of the shooter: the bullet must start on this side of it.
+        Fight f = Lab.Duel(12, "awm", map: Lab.Field(new Box { X0 = 0.4f, X1 = 0.7f, Z0 = -5, Z1 = 6, Y0 = 0, Y1 = 3 })); f.Soldiers[1].Pos = new V3(3, 0, 4);
+        Assert.DoesNotContain(Lab.Shoot(f, f.Soldiers[1].Pos + new V3(0, 1.4f, 0)), e => e.Type == What.Hit);
+    }
+
+    [Fact]
+    public void The_server_looks_back_to_what_the_player_saw()
+    {
+        // The enemy runs to the side. The shooter sees him 0.2 seconds late and aims at that picture.
+        Fight f = Lab.Duel(25, "awm"); Soldier a = f.Soldiers[0], v = f.Soldiers[1];
+        for (int i = 0; i < 40; i++) { v.Input = new Command { Yaw = Num.Pi, X = 1 }; a.Input = new Command { Aim = true, Yaw = 0 }; f.Step(); }
+        float seen = f.Time - 0.2f; V3 then = f.PoseAt(v, seen).Pos; Assert.True((then - v.Pos).Len > 0.7f);
+        var (y, p) = Lab.At(f, a, then + new V3(0, 1.3f, 0)); Command c = new() { Yaw = y, Pitch = p, Aim = true, Fire = true, Seen = seen };
+        a.Input = c; v.Input = default; f.Step(); Assert.Contains(f.Events, e => e.Type == What.Hit);
+        // The same shot without looking back would have missed. Nobody can look back further than half a second.
+        Struck now = f.Trace(a, f.Shoulder(a, y), V3.Dir(y, p), 200, 0); Assert.True(now.Who < 0);
+        Assert.Equal(f.PoseAt(v, f.Time - 0.5f).Pos.X, f.PoseAt(v, f.Time - 1).Pos.X, 3);
+    }
+
+    [Fact]
+    public void Every_weapon_kills_at_its_distance_and_the_times_are_fair()
+    {
+        var text = new System.Text.StringBuilder();
+        foreach (Weapon w in Weapons.All.Where(w => w.Slot < 2))
+        {
+            Fight f = Lab.Duel(w.Kind == Kind.Shotgun ? 6 : 12, w.Key); Soldier a = f.Soldiers[0], v = f.Soldiers[1]; int ticks = 0;
+            for (int i = 0; i < 30; i++) { a.Input = Lab.Aim(f, a, v.Pos + new V3(0, 1.25f, 0)); f.Step(); }
+            while (v.Alive && ticks < 300) { bool pull = w.Mode == Fire.Auto || ticks % 2 == 0; a.Input = Lab.Aim(f, a, v.Pos + new V3(0, 1.25f, 0), pull); f.Step(); ticks++; }
+            text.Append($"{w.Key} {ticks / 30f:0.00}s  "); Assert.False(v.Alive, w.Key); Assert.InRange(ticks / 30f, 0.03f, 1.75f);
+        }
+        output.WriteLine(text.ToString());
+    }
+
+    [Fact]
+    public void Shots_that_are_not_aimed_or_come_from_running_spread_more()
+    {
+        Fight f = Lab.Duel(10); Soldier a = f.Soldiers[0]; Lab.Run(f, 1, new Command { Aim = true }); float aimed = Fight.SpreadOf(a);
+        Lab.Run(f, 1); float hip = Fight.SpreadOf(a); Lab.Run(f, 1, new Command { Z = 1 }); float walking = Fight.SpreadOf(a); Lab.Run(f, 1.2f, new Command { Aim = true, Stance = 2 }); float lying = Fight.SpreadOf(a);
+        output.WriteLine($"aimed {aimed} hip {hip} walking {walking} lying {lying}"); Assert.True(lying < aimed && aimed < hip && hip < walking);
     }
 }
 
-public class ScoringTests
+public class BodyTests(ITestOutputHelper output)
 {
     [Fact]
-    public void Elo_follows_the_published_rule()
+    public void Walking_sprinting_kneeling_and_crawling_have_the_right_speed()
     {
-        Assert.Equal(16, Scoring.Elo(1000, 1000, 1));
-        Assert.Equal(-16, Scoring.Elo(1000, 1000, 0));
-        Assert.Equal(0, Scoring.Elo(1000, 1000, 0.5));
-        Assert.True(Scoring.Elo(1000, 1400, 1) > 28);
-        Assert.Equal(1100, Scoring.SoftReset(1200));
-        int[] same = [1000, 1000, 1000, 1000], places = [1, 3, 5, 8];
-        Assert.Equal(new[] { 16, 5, -5, -16 }, Enumerable.Range(0, 4).Select(i => Scoring.Group(same, places, i)));
-        Assert.True(Scoring.Group([1000, 1600], [1, 2], 0) > 28);
-        Assert.Equal(0, Scoring.Group([1000], [1], 0));
-    }
-
-    [Theory]
-    [InlineData(999, 0), InlineData(1000, 1), InlineData(1199, 1), InlineData(1200, 2), InlineData(1400, 3), InlineData(1600, 4), InlineData(1800, 5), InlineData(2000, 6), InlineData(2200, 7), InlineData(3000, 7)]
-    public void Divisions(int rating, int division) => Assert.Equal(division, Scoring.Division(rating));
-
-    [Fact]
-    public void Overall_score_matches_the_worked_example()
-    {
-        Assert.Equal(6125, Scoring.Overall(9000, 1400, new[] { 4, 5, 6, 5 }));
-        Assert.Equal(0, Scoring.Overall(0, 0, new int[4]));
-        Assert.Equal(10000, Scoring.Overall(12000, 2400, new[] { 20, 20, 20, 20 }));
+        float Way(Command c, float wait) { Fight f = Lab.Duel(60); Lab.Run(f, wait, new Command { Stance = c.Stance }); float z = f.Soldiers[0].Pos.Z; Lab.Run(f, 2, c); return (f.Soldiers[0].Pos.Z - z) / 2; }
+        float walk = Way(new Command { Z = 1 }, 0), run = Way(new Command { Z = 1, Sprint = true }, 0), kneel = Way(new Command { Z = 1, Stance = 1 }, 1), crawl = Way(new Command { Z = 1, Stance = 2 }, 1.5f); output.WriteLine($"{walk} {run} {kneel} {crawl}");
+        Assert.InRange(walk, 4, 5); Assert.InRange(run, 5.8f, 7); Assert.InRange(kneel, 2, 2.6f); Assert.InRange(crawl, 0.8f, 1.2f);
     }
 
     [Fact]
-    public void Trials_score_between_zero_and_a_thousand()
+    public void Arrow_keys_walk_to_all_sides_of_the_view()
     {
-        Assert.Equal(0, Scoring.Trial(0, 10, 60));
-        Assert.Equal(1000, Scoring.Trial(7, 30, 60));
-        Assert.Equal(600, Scoring.Trial(1, 200, 60));
-        Assert.Equal(12, Season.Trials.Length);
-        Assert.True(Season.TrialOpen(2, 1));
-        Assert.False(Season.TrialOpen(3, 1));
+        foreach ((float x, float z) in new[] { (1f, 0f), (-1f, 0f), (0f, 1f), (0f, -1f) })
+        {
+            Fight f = Lab.Duel(60); Lab.Run(f, 1, new Command { X = x, Z = z, Yaw = 1.2f }); V3 way = f.Soldiers[0].Pos.Norm, want = new V3(x, 0, z).Turn(1.2f); Assert.True(V3.Dot(way, want) > 0.99f);
+        }
+    }
+
+    [Fact]
+    public void A_jump_reaches_a_crate_but_not_a_wall()
+    {
+        float High(float top)
+        {
+            Fight f = Lab.Duel(60, map: Lab.Field(new Box { X0 = -3, X1 = 3, Z0 = 2, Z1 = 30, Y0 = 0, Y1 = top }));
+            for (int i = 0; i < 60; i++) { f.Soldiers[0].Input = new Command { Z = 1, Jump = i == 8 }; f.Step(); }
+            return f.Soldiers[0].Pos.Y;
+        }
+        Assert.Equal(1.1f, High(1.1f), 2); Assert.Equal(0, High(2), 2); Assert.Equal(0.4f, High(0.4f), 2);       // a low step needs no jump
+    }
+
+    [Fact]
+    public void Only_lying_soldiers_fit_under_a_low_bar_and_nobody_stands_up_inside()
+    {
+        MapDef map = Lab.Field(new Box { X0 = -3, X1 = 3, Z0 = 3, Z1 = 7, Y0 = 0.75f, Y1 = 2.4f }); Fight f = Lab.Duel(60, map: map);
+        Lab.Run(f, 2, new Command { Z = 1 }); Assert.True(f.Soldiers[0].Pos.Z < 3);
+        Lab.Run(f, 1.2f, new Command { Stance = 2 }); Lab.Run(f, 3, new Command { Z = 1, Stance = 2 }); float z = f.Soldiers[0].Pos.Z; Assert.InRange(z, 3.5f, 7);
+        Lab.Run(f, 1, new Command()); Assert.True(Body.Height(f.Soldiers[0].Low) <= 0.76f, "stood up inside the bar");
+        Lab.Run(f, 6, new Command { Z = 1, Stance = 2 }); Lab.Run(f, 1, new Command()); Assert.True(f.Soldiers[0].Low < 0.05f);
+    }
+
+    [Fact]
+    public void Falling_far_hurts_and_falling_a_little_does_not()
+    {
+        float Fall(float high) { Fight f = Lab.Duel(60); f.Soldiers[0].Pos = new V3(0, high, 0); f.Soldiers[0].Ground = false; Lab.Run(f, 2); return Fight.Health - f.Soldiers[0].Hp; }
+        Assert.Equal(0, Fall(2)); Assert.True(Fall(6) > 5); Assert.True(Fall(14) >= 90);
+    }
+
+    [Fact]
+    public void Nobody_leaves_the_world_or_gets_stuck()
+    {
+        var rng = new Random(4);
+        foreach (int m in Enumerable.Range(0, 7))
+        {
+            MapDef map = Maps.Get(m); var f = new Fight(map); var s = new Soldier { Index = 0 }; s.Arm(PlayerInfo.Plain("x")); f.Soldiers.Add(s); s.Fresh(map.Spawns[0][0], 0); float way = 0;
+            for (int i = 0; i < 30 * 60; i++)
+            {
+                if (i % 25 == 0) s.Input = new Command { X = (float)rng.NextDouble() * 2 - 1, Z = (float)rng.NextDouble() * 2 - 0.6f, Yaw = (float)(rng.NextDouble() * 6.28), Sprint = rng.Next(3) == 0, Jump = rng.Next(3) == 0, Stance = (byte)(rng.Next(6) == 0 ? rng.Next(3) : 0) };
+                V3 was = s.Pos; f.Step(); way += (s.Pos - was).Len; if (!s.Alive) s.Fresh(map.Spawns[0][0], 0);
+                Assert.True(Math.Abs(s.Pos.X) <= map.HalfX + 0.1f && Math.Abs(s.Pos.Z) <= map.HalfZ + 0.1f && s.Pos.Y > -0.01f && s.Pos.Y < 30, map.Name + " " + s.Pos.X + " " + s.Pos.Y + " " + s.Pos.Z);
+            }
+            Assert.True(way > 60, map.Name + " " + way);
+        }
+    }
+}
+
+public class ArmsTests(ITestOutputHelper output)
+{
+    [Fact]
+    public void Everybody_starts_with_a_rifle_a_pistol_a_knife_and_a_grenade()
+    {
+        Assert.Equal([0, 16, 21, 25], Weapons.Starter); for (int i = 0; i < 4; i++) Assert.True(Weapons.Fits(Weapons.Starter[i], i)); Assert.All(Weapons.All, w => Assert.Equal(w.Id, Weapons.IdOf(w.Key)));
+    }
+
+    [Fact]
+    public void An_empty_magazine_is_reloaded_and_the_spare_bullets_get_fewer()
+    {
+        Fight f = Lab.Duel(90); Soldier a = f.Soldiers[0]; int total = a.Ammo[0] + a.Spare[0], reloads = 0;
+        for (int i = 0; i < 30 * 30; i++) { a.Input = new Command { Fire = i % 60 < 58, Yaw = 2 }; f.Step(); reloads += f.Events.Count(e => e.Type == What.Reload); Assert.InRange(a.Ammo[0], 0, 30); Assert.Equal(total, a.Ammo[0] + a.Spare[0] + a.Shots); }
+        Assert.Equal(4, reloads); Assert.Equal(0, a.Ammo[0] + a.Spare[0]);
+    }
+
+    [Fact]
+    public void Burst_single_and_automatic_react_differently_to_the_trigger()
+    {
+        int Hold(string gun) { Fight f = Lab.Duel(90, gun); Lab.Run(f, 0.5f); Lab.Run(f, 1, new Command { Fire = true, Yaw = 2 }); return f.Soldiers[0].Shots; }
+        Assert.Equal(1, Hold("m9")); Assert.InRange(Hold("ak47"), 9, 11); Assert.Equal(3, Hold("m16")); Assert.Equal(1, Hold("awm")); Assert.InRange(Hold("minigun"), 20, 23);
+    }
+
+    [Fact]
+    public void Knives_reach_only_two_metres_and_kill_from_behind()
+    {
+        float Cut(float gap, float turn) { Fight f = Lab.Duel(gap, "knife"); f.Soldiers[1].Input = new Command { Yaw = turn }; f.Step(); f.Soldiers[0].Input = new Command(); f.Step(); f.Soldiers[0].Input = new Command { Fire = true }; f.Step(); f.Step(); return Fight.Health - f.Soldiers[1].Hp; }
+        Assert.Equal(55, Cut(1.4f, Num.Pi), 0); Assert.Equal(100, Cut(1.4f, 0), 0); Assert.Equal(0, Cut(3.4f, Num.Pi), 0);
+    }
+
+    [Fact]
+    public void Grenades_hurt_near_ones_but_not_behind_a_wall()
+    {
+        float Bang(MapDef map, V3 victim) { Fight f = Lab.Duel(9, map: map); f.Soldiers[1].Pos = victim; f.Flying.Add(new Flying { Id = 5, Kind = Weapons.IdOf("frag"), Owner = 0, Team = 0, Pos = new V3(0, 0.1f, 9), Rest = true, Fuse = 0.1f }); Lab.Run(f, 0.5f); return Fight.Health - f.Soldiers[1].Hp; }
+        float near = Bang(Lab.Field(), new V3(0, 0, 10)), far = Bang(Lab.Field(), new V3(0, 0, 14)), wall = Bang(Lab.Field(new Box { X0 = -3, X1 = 3, Z0 = 9.6f, Z1 = 10, Y0 = 0, Y1 = 3 }), new V3(0, 0, 11)); output.WriteLine($"{near} {far} {wall}");
+        Assert.True(near >= 95); Assert.InRange(far, 5, 70); Assert.Equal(0, wall);
+    }
+
+    [Fact]
+    public void A_throw_flies_far_bounces_and_explodes()
+    {
+        Fight f = Lab.Duel(60); f.Soldiers[0].Input = new Command { Throw = true, Pitch = 0.4f }; f.Step(); Assert.Single(f.Flying); f.Soldiers[0].Input = default; V3 last = default; bool boom = false;
+        for (int i = 0; i < 120 && !boom; i++) { f.Step(); if (f.Flying.Count > 0) last = f.Flying[0].Pos; boom = f.Events.Any(e => e.Type == What.Blast); }
+        Assert.True(boom); output.WriteLine($"{last.Z} m"); Assert.InRange(last.Z, 14, 40); Assert.Equal(1, f.Soldiers[0].Nades);
+    }
+
+    [Fact]
+    public void Flash_blinds_who_looks_and_smoke_and_fire_stay_for_a_while()
+    {
+        float Blind(float yaw) { Fight f = Lab.Duel(20); f.Soldiers[1].Input = new Command { Yaw = yaw }; f.Flying.Add(new Flying { Id = 5, Kind = Weapons.IdOf("flash"), Owner = 0, Team = 0, Pos = new V3(0, 1, 14), Rest = true, Fuse = 0.1f }); for (int i = 0; i < 6; i++) f.Step(); return f.Soldiers[1].Blind; }
+        Assert.True(Blind(Num.Pi) > 2); Assert.True(Blind(0) < 1);
+        foreach ((string key, float time) in new[] { ("smoke", 12f), ("molotov", 6f) }) { Fight f = Lab.Duel(20); f.Flying.Add(new Flying { Id = 5, Kind = Weapons.IdOf(key), Owner = 0, Team = 0, Pos = new V3(0, 0.5f, 20), Vel = new V3(0, -3, 0), Fuse = 1 }); Lab.Run(f, 2); Assert.Single(f.Zones); if (key == "molotov") Assert.True(f.Soldiers[1].Hp < 80); Lab.Run(f, time); Assert.Empty(f.Zones); }
+    }
+
+    [Fact]
+    public void Armour_takes_a_part_and_medkits_heal()
+    {
+        Fight f = Lab.Duel(10); Soldier v = f.Soldiers[1]; v.Armour = 50; f.Hurt(v, f.Soldiers[0], 40, Part.Chest, 0, v.Pos, 0, 0); Assert.Equal(80, v.Hp, 1); Assert.Equal(30, v.Armour, 1);
+        v.Hp = 20; Lab.Run(f, 0.1f, default, new Command { Heal = true }); Assert.True(v.Healing > 0); Lab.Run(f, 3); Assert.Equal(85, v.Hp, 1); Assert.Equal(0, v.Medkits);
+    }
+
+    [Fact]
+    public void Every_skill_does_what_it_says()
+    {
+        Fight Use(string man, out Soldier a, out Soldier v, float gap = 12) { Fight f = Lab.Duel(gap, manA: Array.FindIndex(Men.All, m => m.Key == man)); a = f.Soldiers[0]; v = f.Soldiers[1]; a.Input = new Command { Skill = true, Pitch = -0.1f }; f.Step(); a.Input = default; Assert.True(a.SkillWait > 5, man); return f; }
+        Fight f = Use("swat", out Soldier a, out Soldier v); Assert.Equal(DeployKind.Shield, Assert.Single(f.Deploys).Kind); Lab.Run(f, 0.3f); Assert.DoesNotContain(Lab.Shoot(f, v.Pos + new V3(0, 0.9f, 0), 1), e => e.Type == What.Hit);
+        f = Use("scout", out a, out v); Lab.Run(f, 0.2f); Assert.True(v.Marked > 0);
+        f = Use("commando", out a, out v, 14); Assert.Single(f.Zones); Lab.Run(f, 5); Assert.True(v.Hp < 100);
+        f = Use("medic", out a, out v); a.Hp = 30; Lab.Run(f, 4); Assert.True(a.Hp > 55); Assert.Equal(100, v.Hp);
+        f = Use("ranger", out a, out v); float z = a.Pos.Z; Lab.Run(f, 1, new Command { Z = 1 }); Assert.True(a.Pos.Z - z > 5.2f);
+        f = Use("agent", out a, out v); Assert.True(a.Cloak > 3); Lab.Run(f, 0.2f, new Command { Fire = true, Yaw = 2 }); Assert.Equal(0, a.Cloak);
+        f = Use("riot", out a, out v); Assert.Equal(75, a.Armour, 1);
+        f = Use("rebel", out a, out v); Lab.Run(f, 2); v.Pos = a.Pos + new V3(0.5f, 0, 0.8f); a.Pos = new V3(0, 0, -20); Lab.Run(f, 0.5f); Assert.True(v.Hp < 60);
+        f = Lab.Duel(12, manA: 8); a = f.Soldiers[0]; a.Nades = 0; a.Spare[0] = 0; a.Input = new Command { Skill = true }; f.Step(); Assert.Equal(1, a.Nades); Assert.True(a.Spare[0] > 0);
+    }
+
+    [Fact]
+    public void Soldiers_who_just_came_back_cannot_be_hurt_until_they_shoot()
+    {
+        Fight f = Lab.Duel(10); f.Soldiers[1].Safe = 2; Lab.Shoot(f, f.Soldiers[1].Pos + new V3(0, 1.3f, 0), 0, 0.3f); Assert.Equal(100, f.Soldiers[1].Hp); f.Soldiers[1].Input = new Command { Fire = true, Yaw = 1 }; f.Step(); Assert.Equal(0, f.Soldiers[1].Safe);
     }
 }

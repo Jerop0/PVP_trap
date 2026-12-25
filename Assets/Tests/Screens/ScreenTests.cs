@@ -9,7 +9,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.TestTools;
 
-// Starts the real game, opens every screen, plays real fights and saves pictures of them.
+// Starts the real game, opens every screen, runs fights on every map and saves pictures of them.
 // Without a graphics device the pictures are skipped and the test says so; nothing is ever drawn by hand.
 [PrebuildSetup(typeof(PrepareProject))]
 public class ScreenTests
@@ -17,7 +17,7 @@ public class ScreenTests
     const string Folder = "Screenshots";
     static readonly Vector2Int Size = new Vector2Int(1600, 720);
 
-    static readonly string[] Pages = { "create", "lobby", "arena", "world", "skills", "guns", "equipment", "looks", "shop", "rankings", "season", "tasks", "settings", "waiting", "victory", "battle-result", "scoreboard" };
+    static readonly string[] Pages = { "lobby", "play", "drills", "weapons", "weapons:1", "weapons:2", "weapons:3", "soldiers", "tasks", "tasks:2", "ranking", "ranking:1", "ranking:2", "ranking:3", "shop", "shop:1", "shop:3", "settings", "settings:1", "settings:2", "settings:3" };
 
     [UnityTest]
     public IEnumerator Every_screen_opens([ValueSource(nameof(Pages))] string page)
@@ -25,34 +25,19 @@ public class ScreenTests
         yield return Start();
         GameMain.Instance.Pose(page);
         for (int i = 0; i < 8; i++) yield return null;
-        Picture(page);
+        Picture(page.Replace(':', '-'));
     }
 
-    static readonly string[] Fights = { "fight-crypt-0", "fight-fireball-1", "fight-meteor-3", "fight-gravelord-5", "fight-ember-8", "fight-ash-sorcerer-11", "fight-ice-17", "fight-rot-king-23", "fight-invasion-26", "fight-hollow-regent-29" };
-    static readonly Effect[] Moments = { Effect.None, Effect.Fireball, Effect.Meteor, Effect.Shockwave, Effect.None, Effect.MeteorRain, Effect.IceSpikes, Effect.PoisonPool, Effect.None, Effect.VoidLance };
+    // Mode, map and what happens. The soldiers of these scenes act by script; the app itself has no such players.
+    static readonly string[] Fights = { "fight:team:0:man4-z22-gold", "fight:squad:1:x", "fight:war:2:run", "fight:duel:3:man0-aim", "fight:team:4:man5-x50-z22", "fight:bomb:5:man2-aim", "training", "training:0", "training:2" };
 
     [UnityTest]
     public IEnumerator Every_kind_of_fight_runs([ValueSource(nameof(Fights))] string fight)
     {
         yield return Start();
         GameMain.Instance.Pose(fight);
-        yield return null;
-        bool seen = GameMain.Instance.PlayUntil(Moments[Array.IndexOf(Fights, fight)], 30 * 90);
-        for (int i = 0; i < 5; i++) yield return null;
-        Picture(fight);
-        Assert.IsTrue(seen, fight + ": the wanted moment did not come");
-    }
-
-    // Mode and seconds: bots play for all seats, also for the own hero.
-    static readonly string[] Battles = { "battle-duel-8", "battle-squad-30", "battle-team-40", "battle-war-60", "battle-showdown-14", "battle-raid-20" };
-
-    [UnityTest]
-    public IEnumerator Every_kind_of_battle_runs([ValueSource(nameof(Battles))] string battle)
-    {
-        yield return Start();
-        GameMain.Instance.Pose(battle);
-        for (int i = 0; i < 20; i++) yield return null;
-        Picture(battle);
+        for (int i = 0; i < 40; i++) yield return null;
+        Picture(fight.Replace(':', '-'));
     }
 
     static IEnumerator Start()
@@ -95,7 +80,7 @@ public class ScreenTests
     }
 }
 
-// Imports the models with the right settings before the game starts.
+// Prepares the project (scene, input, picture settings) before the game starts.
 public class PrepareProject : IPrebuildSetup
 {
     public void Setup()

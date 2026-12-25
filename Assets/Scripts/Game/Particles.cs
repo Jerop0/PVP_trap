@@ -6,8 +6,8 @@ namespace RuneTrap
     // so fights never create or destroy objects for sparks and smoke.
     public class Particles
     {
-        public enum Kind { Glow, Flame, Spark, Smoke, Shard, Leaf, Ring }
-        readonly ParticleSystem[] systems = new ParticleSystem[7];
+        public enum Kind { Glow, Flame, Spark, Smoke, Shard, Leaf, Ring, Muzzle }
+        readonly ParticleSystem[] systems = new ParticleSystem[8];
         readonly GameObject root;
 
         public Particles()
@@ -17,10 +17,11 @@ namespace RuneTrap
             Add(Kind.Glow, Look.Glow(Color.white, Art.Soft), 700, 0, 0.98f, false);
             Add(Kind.Flame, Look.Glow(Color.white, Art.Flame), 700, -0.14f, 0.96f, true);
             Add(Kind.Spark, Look.Glow(Color.white, Art.Spark), 500, 0.9f, 0.98f, false);
-            Add(Kind.Smoke, Look.Clear(Color.white, Art.Smoke), 350, -0.05f, 0.94f, true);
+            Add(Kind.Smoke, Look.Clear(Color.white, Art.Smoke), 600, -0.05f, 0.94f, true);
             Add(Kind.Shard, Look.Clear(Color.white, Art.Shard), 450, 1.3f, 0.99f, false);
             Add(Kind.Leaf, Look.Clear(Color.white, Art.Leaf), 300, 0.12f, 0.97f, false);
             Add(Kind.Ring, Look.Glow(Color.white, Art.RingTex), 60, 0, 1, true);
+            Add(Kind.Muzzle, Look.Glow(Color.white, Art.Muzzle), 80, 0, 1, false);
         }
 
         void Add(Kind kind, Material mat, int max, float gravity, float drag, bool grows)

@@ -222,7 +222,7 @@ namespace RuneTrap.Core
             foreach (Weapon w in Weapons.All) { weapons[w.Id] = w.Price == 0 || get("w." + w.Id, 0) == 1; Skins[w.Id] = Cosmetics.Fix(get("ws." + w.Id, 120), CosmeticKind.Skin); }
             Owned.Clear();
             foreach (Cosmetic c in Cosmetics.All) if (c.Free || get("cos." + c.Id, 0) == 1) Owned.Add(c.Id);
-            Man = OwnsMan(get("man", Man)) ? get("man", Man) : Men.Starter; Title = Cosmetics.Fix(get("title", Title), CosmeticKind.Title); Dance = Cosmetics.Fix(get("dance", Dance), CosmeticKind.Dance);
+            int who = get("man", Man); Man = OwnsMan(who) ? who : Men.Starter; Title = Cosmetics.Fix(get("title", Title), CosmeticKind.Title); Dance = Cosmetics.Fix(get("dance", Dance), CosmeticKind.Dance);
             for (int i = 0; i < 4; i++) { int a = get("arm." + i, Arms[i]); Arms[i] = Weapons.Fits(a, i) && OwnsWeapon(a) ? a : Weapons.Starter[i]; }
             for (int i = 0; i < Stats.Length; i++) Stats[i] = Math.Max(0, get("s." + i, 0));
             for (int i = 0; i < Best.Length; i++) Best[i] = Math.Max(0, get("best." + i, 0));
@@ -235,7 +235,7 @@ namespace RuneTrap.Core
         {
             int hero = get("rt.hero", -1);
             if (hero < 0 && get("gold", -1) < 0) return;
-            Gold = Math.Max(0, get("gold", 0)) + 500 + 8 * Math.Max(0, get("iron", 0)) + 25 * Math.Max(0, get("dust", 0)) + 40 * Math.Max(0, get("threads", 0));
+            Gold = Clamp(get("gold", 0), 0, 1000000) + 500 + 8 * Clamp(get("iron", 0), 0, 10000) + 25 * Clamp(get("dust", 0), 0, 10000) + 40 * Clamp(get("threads", 0), 0, 10000);
             int level = 1; for (int i = 0; i < 4; i++) level = Math.Max(level, get("c" + i + ".level", 1));
             Level = Clamp(1 + level / 4, 1, 25);
             for (int i = 0; i < 200; i++) if (i < 100 && get("cos." + i, 0) == 1) Gold += 100;

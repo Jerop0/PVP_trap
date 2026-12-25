@@ -46,7 +46,8 @@ namespace RuneTrap.Core
         public Weapon Gun { get { return Weapons.All[Arms[Held]]; } }
 
         public float SkillWait, SkillTime, Rush, Cloak, Marked, Safe, Blind, Strong, Quick, Hop;
-        public Command Input;
+        public Command Input, Second;                           // what the player wants now
+        public int Runs = 1;                                    // commands in this tick: 0 when the line is late, 2 when it catches up
 
         public int Kills, Deaths, Assists, HeadKills, KnifeKills, NadeKills, SniperKills, PistolKills, Captures, Plants, Defuses, Streak, BestStreak, Points;
         public float Dealt, LastShot = -9, LastHurt = -9, Back;
@@ -86,7 +87,7 @@ namespace RuneTrap.Core
     // The rules of the fight, 30 times per second. The same code runs on the server and on the phone.
     public class Fight
     {
-        public const float Tick = 1 / 30f, Health = 100, Radius = 0.33f, Gravity = 14.5f, JumpSpeed = 5.35f, Step1 = 0.42f;
+        public const float Tick = 1 / 30f, Health = 100, Radius = 0.33f, Gravity = 14.5f, JumpSpeed = 5.35f, Step1 = 0.42f, Side = 0.52f;       // Side: how far right of the head the view and the bullets start
         public readonly MapDef Map;
         public readonly World World;
         public readonly List<Soldier> Soldiers = new List<Soldier>();
@@ -115,12 +116,17 @@ namespace RuneTrap.Core
         {
             Events.Clear();
             Time += Tick;
-            for (int i = 0; i < Soldiers.Count; i++) if (Soldiers[i].Alive) Drive(Soldiers[i], Soldiers[i].Input);
+            for (int i = 0; i < Soldiers.Count; i++)
+            {
+                Soldier s = Soldiers[i];
+                if (s.Alive && s.Runs > 0) Drive(s, s.Input);
+                if (s.Alive && s.Runs > 1) Drive(s, s.Second);
+            }
             Fly();
             Areas();
             Things();
             TakePicks();
-            foreach (Soldier s in Soldiers) { s.PastAt = (s.PastAt + 1) % s.Past.Length; s.Past[s.PastAt] = s.Now(Time); }
+            foreach (Soldier o in Soldiers) { o.PastAt = (o.PastAt + 1) % o.Past.Length; o.Past[o.PastAt] = o.Now(Time); }
         }
 
         // One soldier, one tick: also used by the phone to show the own soldier without waiting.
@@ -285,8 +291,8 @@ namespace RuneTrap.Core
         public V3 Shoulder(Soldier s, float yaw) { return Shoulder(s.Pos, s.Low, yaw); }
         public V3 Shoulder(V3 pos, float low, float yaw)
         {
-            V3 eye = pos + new V3(0, Body.Eye(low) + 0.02f, 0), r = V3.Right(yaw);
-            float side = low > 1 ? Num.Lerp(0.42f, 0.3f, low - 1) : 0.42f;
+            V3 eye = pos + new V3(0, Body.Eye(low) + 0.06f, 0), r = V3.Right(yaw);
+            float side = low > 1 ? Num.Lerp(Side, 0.34f, low - 1) : Side;
             RayHit h = World.Ray(eye, r, side + 0.15f);
             return eye + r * (h.Any ? Math.Max(0, h.T - 0.15f) : side);
         }
