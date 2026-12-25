@@ -508,8 +508,10 @@ public class BattleNetTests(ITestOutputHelper output)
             var junk = new byte[rng.Next(0, 14)];
             rng.NextBytes(junk);
             if (!phones[1].Wire.Closed) phones[1].Wire.Send(Msg.Command, junk);
+            if (t == 50) phones[2].Wire.Send(Msg.Command, [1, 0, 7, 0, 0]);         // right length, but there is no seventh button
             host.Step(null);
         }
+        Assert.True(phones[1].Wire.Closed && phones[2].Wire.Closed);
         Assert.False(phones[0].Wire.Closed);
         Assert.Equal(6, host.Battle.Duel.Fighters.Count(f => f.Armed));
     }

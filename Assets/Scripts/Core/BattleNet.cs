@@ -219,7 +219,7 @@ namespace RuneTrap.Core
                         Command c = CommandCodec.Read(new BinaryReader(new MemoryStream(m, 1, m.Length - 1)), Flip(s), out number);
                         s.Input.Put(number, c);
                     }
-                    catch (IOException) { s.Link.Close(); }
+                    catch (Exception e) when (e is IOException || e is InvalidDataException) { s.Link.Close(); }
                 }
                 bool gone = s.Link.Closed || s.GaveUp;
                 if (gone && s.Away == 0) { s.Input.Clear(); Battle.Hand(s.Index, true); }       // a bot keeps the place warm
@@ -278,11 +278,12 @@ namespace RuneTrap.Core
         readonly Encounter mission;
         int ticks;
         public SoloFeed(Encounter e) { mission = e; codec = new Codec(e.Duel); }
-        public byte[] AfterTick(ushort number)
+        // wait: seconds until the fight begins.
+        public byte[] AfterTick(ushort number, float wait = 0)
         {
             codec.AfterTick();
             if (++ticks % BattleHost.Every != 0 && !mission.Duel.Over) return null;
-            byte[] own = Codec.Self(mission.Hero, number, 0), all = codec.Write(0, mission, null), m = new byte[own.Length + all.Length];
+            byte[] own = Codec.Self(mission.Hero, number, wait), all = codec.Write(0, mission, null), m = new byte[own.Length + all.Length];
             Buffer.BlockCopy(own, 0, m, 0, own.Length);
             Buffer.BlockCopy(all, 0, m, own.Length, all.Length);
             codec.Sent();
@@ -302,6 +303,7 @@ namespace RuneTrap.Core
         public readonly PlayerInfo[] Roster;        // the own hero first
         public readonly bool[] Bots;
         public readonly int[] Points = new int[64];
+        public float Hold;                          // missions: seconds until the fight begins
         readonly int me, team;
         readonly bool flip;
         readonly Dictionary<int, List<Pose>> tracks = new Dictionary<int, List<Pose>>();
@@ -392,7 +394,7 @@ namespace RuneTrap.Core
             }
             if ((bits & 2) != 0) Mission(r, k);
             if ((bits & 4) != 0) ReadBattle(r, (bits & 8) != 0);
-            if (Battle != null) Battle.BackIn = back;
+            if (Battle != null) Battle.BackIn = back; else Hold = back;
 
             // The server's word about the own hero, then once more everything it has not seen yet.
             Sent known = new Sent();
@@ -538,7 +540,8 @@ namespace RuneTrap.Core
         {
             Duel.Events.Clear();
             Fighter self = Duel.Fighters[0];
-            bool play = Battle == null || Battle.State == BattleInfo.Stage.Play;
+            bool play = Battle == null ? Hold <= 0 : Battle.State == BattleInfo.Stage.Play;
+            Hold = Math.Max(0, Hold - Core.Duel.Tick);
             if (!play) c = new Command { Look = c.Look };
             number++;
             if (play)
@@ -635,7 +638,7 @@ namespace RuneTrap.Core
                     if (m[0] != (byte)Msg.Info) continue;
                     try { v.Info = PlayerInfo.Read(new BinaryReader(new MemoryStream(m, 1, m.Length - 1))); v.Known = true; told = ""; }
                     catch (VersionException) { v.Link.Send(Msg.Notice, System.Text.Encoding.UTF8.GetBytes("old")); v.Link.Close(); }
-                    catch (IOException) { v.Link.Close(); }
+                    catch (Exception e) when (e is IOException || e is InvalidDataException) { v.Link.Close(); }
                 }
                 if (v.Link.Closed) { Visitors.RemoveAt(i); told = ""; }
             }

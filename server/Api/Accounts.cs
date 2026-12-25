@@ -230,12 +230,13 @@ public class Accounts(Db db, IGoogleLogin google)
                 """, -1L, hero.Id, revision, p.Hero.Level, p.Hero.Xp, (long)p.Gold, JsonSerializer.Serialize(clean));
             if (next < 0) throw new ApiError(409, "save_conflict", "The cloud has a newer save.");
 
-            foreach (string t in new[] { "equipment", "inventories", "character_skills", "character_loadouts", "character_stats" }) await q.Exec($"delete from {t} where character_id = $1", hero.Id);
+            foreach (string t in new[] { "equipment", "inventories", "character_skills", "character_loadouts", "character_stats", "character_guns" }) await q.Exec($"delete from {t} where character_id = $1", hero.Id);
             for (int i = 0; i < p.Bag.Count; i++) await q.Exec("insert into inventories values ($1, $2, $3, $4)", hero.Id, (short)i, (short)p.Bag[i].Def, (short)p.Bag[i].Plus);
             for (int s = 0; s < Items.Slots; s++) if (p.Worn[s] > 0) await q.Exec("insert into equipment values ($1, $2, $3)", hero.Id, (short)s, (short)(p.Worn[s] - 1));
             for (int a = 0; a < 7; a++) await q.Exec("insert into character_skills values ($1, $2, $3)", hero.Id, (short)a, (short)p.Ranks[a]);
-            await q.Exec("insert into character_loadouts values ($1, 'missions', $2, $3, $4, $5)", hero.Id, (short)p.Loadout.A, (short)p.Loadout.B, (short)p.Loadout.C, (short)p.Loadout.Passive);
-            await q.Exec("insert into character_loadouts values ($1, 'arena', $2, $3, $4, $5)", hero.Id, (short)p.Arena.A, (short)p.Arena.B, (short)p.Arena.C, (short)p.Arena.Passive);
+            await q.Exec("insert into character_loadouts values ($1, 'missions', $2, $3, $4, $5, $6, $7)", hero.Id, (short)p.Loadout.A, (short)p.Loadout.B, (short)p.Loadout.C, (short)p.Loadout.Passive, (short)p.Loadout.Gun, (short)p.Loadout.Side);
+            await q.Exec("insert into character_loadouts values ($1, 'arena', $2, $3, $4, $5, $6, $7)", hero.Id, (short)p.Arena.A, (short)p.Arena.B, (short)p.Arena.C, (short)p.Arena.Passive, (short)p.Arena.Gun, (short)p.Arena.Side);
+            foreach (GunDef g in Guns.All) if (p.OwnsGun(g.Id)) await q.Exec("insert into character_guns values ($1, $2, $3)", hero.Id, (short)g.Id, (short)p.GunRank(g.Id));
             for (int s = 0; s < p.Stats.Length; s++) await q.Exec("insert into character_stats values ($1, $2, $3)", hero.Id, (short)s, (long)p.Stats[s]);
             for (int m = 0; m < p.Stars.Length; m++)
                 if (p.Stars[m] > 0) await q.Exec("insert into mission_progress values ($1, $2, $3) on conflict (character_id, mission_id) do update set stars = mission_progress.stars | excluded.stars", hero.Id, "campaign." + m, (short)p.Stars[m]);

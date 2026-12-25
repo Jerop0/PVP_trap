@@ -571,6 +571,10 @@ public class ScoringTests
         Assert.Equal(0, Scoring.Elo(1000, 1000, 0.5));
         Assert.True(Scoring.Elo(1000, 1400, 1) > 28);
         Assert.Equal(1100, Scoring.SoftReset(1200));
+        int[] same = [1000, 1000, 1000, 1000], places = [1, 3, 5, 8];
+        Assert.Equal(new[] { 16, 5, -5, -16 }, Enumerable.Range(0, 4).Select(i => Scoring.Group(same, places, i)));
+        Assert.True(Scoring.Group([1000, 1600], [1, 2], 0) > 28);
+        Assert.Equal(0, Scoring.Group([1000], [1], 0));
     }
 
     [Theory]

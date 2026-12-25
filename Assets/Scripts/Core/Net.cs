@@ -22,8 +22,10 @@ namespace RuneTrap.Core
     {
         Hello = 1, Match = 2, Info = 3, Snapshot = 4, Command = 5, Ping = 6,
         // only used with the ranked server:
-        Queue = 7, Found = 8, Accept = 9, Start = 10, Result = 11, Surrender = 12, Pong = 13, Notice = 14,
-        Lobby = 15         // who is in the Wi-Fi room
+        Queue = 7,         // how the search for players goes
+        Accept = 9,        // the host of a room starts the battle
+        Start = 10, Result = 11, Surrender = 12, Pong = 13, Notice = 14,
+        Lobby = 15         // who is in the room
     }
 
     public interface IChannel

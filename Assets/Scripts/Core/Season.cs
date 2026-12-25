@@ -1,5 +1,6 @@
 // EDIT THIS FILE to change the season, its trials, the ranking rules and the season pass.
 using System;
+using System.Collections.Generic;
 
 namespace RuneTrap.Core
 {
@@ -53,6 +54,8 @@ namespace RuneTrap.Core
 
         // Season experience for one verified run. Losing still gives a little.
         public static int PassXp(bool won, bool boss) { return won ? (boss ? 160 : 110) : 35; }
+        // Battles found by the server. Against bots only there is half as much.
+        public static int BattleXp(bool won, bool people) { return (won ? 110 : 35) / (people ? 1 : 2); }
         public const int PassTier = 250, PassTiers = 30;
     }
 
@@ -93,7 +96,7 @@ namespace RuneTrap.Core
             return 600 + ((stars & 2) != 0 ? 150 : 0) + ((stars & 4) != 0 ? 150 : 0) + (int)Math.Round(100 * fast);
         }
 
-        // 45% missions, 40% duels, 15% boss hunt. At most 10000. rating 0 = placement matches not finished.
+        // 45% trials, 40% battles (the best ladder counts), 15% boss hunt. At most 10000. rating 0 = placement matches not finished.
         public static int Overall(int missionPoints, int rating, int[] weeklyHunts)
         {
             double m = Math.Min(1, missionPoints / (double)MaxMissions);
@@ -111,6 +114,16 @@ namespace RuneTrap.Core
         {
             double expected = 1 / (1 + Math.Pow(10, (b - a) / 400.0));
             return (int)Math.Round(K * (score - expected), MidpointRounding.AwayFromZero);
+        }
+
+        // Showdown: compared with every other real player, then the average. places: 1 = last one standing.
+        public static int Group(IList<int> ratings, IList<int> places, int me)
+        {
+            if (ratings.Count < 2) return 0;
+            double sum = 0;
+            for (int i = 0; i < ratings.Count; i++)
+                if (i != me) sum += (places[me] < places[i] ? 1 : places[me] == places[i] ? 0.5 : 0) - 1 / (1 + Math.Pow(10, (ratings[i] - ratings[me]) / 400.0));
+            return (int)Math.Round(K * sum / (ratings.Count - 1), MidpointRounding.AwayFromZero);
         }
 
         // A new season starts halfway between the old rating and 1000.

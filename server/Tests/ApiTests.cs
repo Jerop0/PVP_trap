@@ -39,6 +39,7 @@ public class Server : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("RUNETRAP_ADMIN_PASSWORD", "a-long-test-password");
         Environment.SetEnvironmentVariable("RUNETRAP_RATE_LIMIT", "100000");
         Environment.SetEnvironmentVariable("RUNETRAP_LOGIN_LIMIT", "100000");
+        Environment.SetEnvironmentVariable("RUNETRAP_BOT_FILL_SECONDS", "1.5");
         b.ConfigureTestServices(s => { s.AddSingleton<IGoogleLogin, FakeGoogle>(); s.AddSingleton<IPlayStore>(Play); });
     }
 }
@@ -71,7 +72,7 @@ public class ApiTests(Server server) : IClassFixture<Server>
     public async Task Nothing_private_opens_without_a_session()
     {
         HttpClient h = server.CreateClient();
-        foreach (string path in new[] { "/v1/me", "/v1/save", "/v1/shop", "/v1/season", "/v1/rankings/pvp", "/admin/api/status", "/admin/api/players" }) Assert.Equal(HttpStatusCode.Unauthorized, (await h.GetAsync(path)).StatusCode);
+        foreach (string path in new[] { "/v1/me", "/v1/save", "/v1/shop", "/v1/season", "/v1/rankings/duel", "/admin/api/status", "/admin/api/players" }) Assert.Equal(HttpStatusCode.Unauthorized, (await h.GetAsync(path)).StatusCode);
         Assert.True((await h.GetAsync("/health")).IsSuccessStatusCode);
         Assert.True((await h.GetAsync("/admin/index.html")).IsSuccessStatusCode);
     }
@@ -177,7 +178,7 @@ public class ApiTests(Server server) : IClassFixture<Server>
         Assert.Equal("boss", log.GetProperty("admin").GetString());
         Assert.Equal("0", log.GetProperty("before").GetString());
         Assert.Equal("100", log.GetProperty("after").GetString());
-        foreach (string path in new[] { "status", "players?search=Hero", "players/" + p.Id, "matches", "seasons", "products", "purchases", "economy", "rules", "logs", "rankings/pvp" }) await Json(await h.GetAsync("/admin/api/" + path));
+        foreach (string path in new[] { "status", "players?search=Hero", "players/" + p.Id, "matches", "seasons", "products", "purchases", "economy", "rules", "logs", "rankings/duel", "rankings/war" }) await Json(await h.GetAsync("/admin/api/" + path));
         await Json(await h.PostAsJsonAsync("/admin/api/admins", new { user = "watcher", password = "another-long-password", role = "viewer", reason = "test role" }));
         await Login("watcher", "another-long-password");
         await Json(await h.GetAsync("/admin/api/status"));
@@ -213,35 +214,119 @@ public class ApiTests(Server server) : IClassFixture<Server>
         }
     }
 
+    static JsonElement Text(byte[] m) => JsonSerializer.Deserialize<JsonElement>(m);
+    static Guest Begin(byte[] start) { var r = new BinaryReader(new MemoryStream(start)); Assert.Equal(4, r.ReadByte()); return new Guest(r); }
+
+    // Plays like a phone until the result arrives: runs to the nearest enemy and shoots.
+    static async Task<(Guest, JsonElement)> Fight(WebSocket s, Guest guest = null, Func<Guest, bool> stop = null)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var buffer = new byte[70000];
+        while (true)
+        {
+            int n = 0;
+            WebSocketReceiveResult r;
+            do { r = await s.ReceiveAsync(new ArraySegment<byte>(buffer, n, buffer.Length - n), limit.Token); n += r.Count; } while (!r.EndOfMessage);
+            Assert.True(r.MessageType == WebSocketMessageType.Binary, "closed in the middle of a battle");
+            byte[] m = buffer[1..n];
+            if (buffer[0] == (byte)Msg.Start) guest = Begin(m);
+            else if (buffer[0] == (byte)Msg.Result) return (guest, Text(m));
+            else if (buffer[0] == (byte)Msg.Snapshot && guest != null)
+            {
+                guest.Snapshot(new BinaryReader(new MemoryStream(m)));
+                if (stop != null && stop(guest)) return (guest, default);
+                Fighter me = guest.Duel.Fighters[0], foe = guest.Duel.Fighters.Where(f => f.Team != 0 && f.Alive && !f.Hidden).MinBy(f => (f.Pos - me.Pos).Len);
+                V2 way = foe == null ? me.Pos * -1f : foe.Pos - me.Pos;
+                for (int i = 0; i < 2; i++) await Send(s, Msg.Command, guest.Tick(new Command { Move = way.Len > 5 ? way.Norm : way.Norm.Side, Fire = way.Len < 9 }));
+            }
+        }
+    }
+
     [Fact]
-    public async Task A_ranked_duel_is_decided_by_the_server_and_survives_a_reconnect()
+    public async Task A_rated_duel_is_decided_by_the_server_and_survives_a_reconnect()
     {
         Player a = await Guest(0), b = await Guest(1);
-        using WebSocket wa = await Play(a, ClassId.Guardian, "mode=ranked");
-        await Wait(wa, Msg.Queue);
-        WebSocket wb = await Play(b, ClassId.Hunter, "mode=ranked");
-        await Wait(wa, Msg.Found); await Wait(wb, Msg.Found);
-        await Send(wa, Msg.Accept, []); await Send(wb, Msg.Accept, []);
-        byte[] start = await Wait(wa, Msg.Start);
-        Assert.Equal(1, start[2]);          // ranked
-        await Wait(wb, Msg.Start);
+        using WebSocket wa = await Play(a, ClassId.Guardian, "mode=duel");
+        JsonElement search = Text(await Wait(wa, Msg.Queue));
+        Assert.Equal(1, search.GetProperty("people").GetInt32());
+        Assert.Equal(2, search.GetProperty("seats").GetInt32());
+        WebSocket wb = await Play(b, ClassId.Hunter, "mode=duel");
+        Guest ga = Begin(await Wait(wa, Msg.Start)), gb = Begin(await Wait(wb, Msg.Start));
+        Assert.False(ga.Bots.Any(x => x) || gb.Bots.Any(x => x));
+        Assert.Equal(ClassId.Hunter, ga.Roster[1].Class);
         await Wait(wb, Msg.Snapshot);
 
         // A phone that claims to have won is simply ignored.
         await Send(wa, Msg.Result, JsonSerializer.SerializeToUtf8Bytes(new { won = true, rating = 9999 }));
         wb.Abort();
-        wb = await Play(b, ClassId.Hunter, "mode=ranked");
-        byte[] back = await Wait(wb, Msg.Start);
-        Assert.Equal(1, back[1]);           // the same side as before
-        Assert.Equal(1, back[4]);           // resumed
+        wb = await Play(b, ClassId.Hunter, "mode=duel");
+        Guest back = Begin(await Wait(wb, Msg.Start));
+        Assert.Equal(gb.Roster[1].Name, back.Roster[1].Name);           // the same fight as before
+        await Wait(wb, Msg.Snapshot);
 
         await Send(wa, Msg.Surrender, []);
-        JsonElement ra = JsonSerializer.Deserialize<JsonElement>(await Wait(wa, Msg.Result)), rb = JsonSerializer.Deserialize<JsonElement>(await Wait(wb, Msg.Result));
+        JsonElement ra = Text(await Wait(wa, Msg.Result)), rb = Text(await Wait(wb, Msg.Result));
         Assert.False(ra.GetProperty("won").GetBoolean());
+        Assert.True(rb.GetProperty("won").GetBoolean() && rb.GetProperty("rated").GetBoolean());
         Assert.Equal(984, ra.GetProperty("rating").GetInt32());
         Assert.Equal(1016, rb.GetProperty("rating").GetInt32());
-        Assert.Equal(1, (await Json(await b.Http.GetAsync("/v1/matches"))).GetArrayLength());
+        JsonElement match = (await Json(await b.Http.GetAsync("/v1/matches")))[0];
+        Assert.Equal("duel", match.GetProperty("mode").GetString());
+        Assert.StartsWith("Hero", match.GetProperty("foe").GetString());
+        JsonElement mine = (await Json(await b.Http.GetAsync("/v1/season"))).GetProperty("ratings")[0];
+        Assert.Equal(1016, mine.GetProperty("rating").GetInt32());
         wb.Dispose();
+    }
+
+    [Fact]
+    public async Task Bots_take_the_empty_places_and_are_never_hidden()
+    {
+        Player p = await Guest(3);
+        using WebSocket s = await Play(p, ClassId.Shaman, "mode=team");
+        Guest g = Begin(await Wait(s, Msg.Start));
+        Assert.Equal(10, g.Roster.Length);
+        Assert.False(g.Bots[0]);
+        Assert.Equal(9, g.Bots.Count(b => b));          // the phone knows who is a bot
+        await Wait(s, Msg.Snapshot);
+        await Send(s, Msg.Surrender, []);
+        JsonElement r = Text(await Wait(s, Msg.Result));
+        Assert.False(r.GetProperty("rated").GetBoolean());
+        Assert.False(r.GetProperty("won").GetBoolean());
+        Assert.True(r.GetProperty("left").GetBoolean());
+        // Whoever gave up can search again at once.
+        using WebSocket again = await Play(p, ClassId.Shaman, "mode=raid");
+        Assert.Equal("raid", Text(await Wait(again, Msg.Queue)).GetProperty("mode").GetString());
+    }
+
+    [Fact]
+    public async Task Four_players_finish_a_whole_team_battle_and_two_ladders_stay_separate()
+    {
+        Player[] all = await Task.WhenAll(Enumerable.Range(0, 4).Select(i => Guest(i)));
+        Room.Speed = 14;
+        try
+        {
+            WebSocket[] s = await Task.WhenAll(all.Select((p, i) => Play(p, (ClassId)i, "mode=team")));
+            (Guest Guest, JsonElement Result)[] end = await Task.WhenAll(s.Select(w => Fight(w)));
+            Assert.All(end, e =>
+            {
+                Assert.Equal(6, e.Guest.Bots.Count(b => b));
+                Assert.True(e.Result.GetProperty("rated").GetBoolean());
+                Assert.Equal(BattleInfo.Stage.Over, e.Guest.Battle.State);
+                Assert.True(e.Guest.Battle.Score.Max() >= 35 || e.Guest.Battle.Clock <= 0.1f);
+                Assert.Equal(e.Result.GetProperty("won").GetBoolean(), e.Guest.Duel.Winner == 0);
+                int change = e.Result.GetProperty("change").GetInt32();
+                Assert.Equal(e.Result.GetProperty("draw").GetBoolean() ? 0 : e.Result.GetProperty("won").GetBoolean() ? 16 : -16, change);
+            });
+            Assert.Equal(0, end.Sum(e => e.Result.GetProperty("change").GetInt32()));
+            foreach (WebSocket w in s) w.Dispose();
+        }
+        finally { Room.Speed = 1; }
+        JsonElement mine = (await Json(await all[0].Http.GetAsync("/v1/season"))).GetProperty("ratings");
+        Assert.Equal("team", mine[0].GetProperty("mode").GetString());
+        Assert.Equal(1, mine.GetArrayLength());         // the duel ladder was not touched
+        JsonElement match = (await Json(await all[0].Http.GetAsync("/v1/matches")))[0];
+        Assert.Equal(6, match.GetProperty("bots").GetInt32());
+        Assert.NotEqual("", match.GetProperty("map").GetString());
     }
 
     [Fact]
@@ -249,26 +334,51 @@ public class ApiTests(Server server) : IClassFixture<Server>
     {
         Player p = await Guest(2);
         using (WebSocket closed = await Play(p, ClassId.Flamecaller, "mode=trial&arg=11"))
-            Assert.Equal("closed", JsonSerializer.Deserialize<JsonElement>(await Wait(closed, Msg.Notice)).GetProperty("code").GetString());
+            Assert.Equal("closed", Text(await Wait(closed, Msg.Notice)).GetProperty("code").GetString());
         using WebSocket s = await Play(p, ClassId.Flamecaller, "mode=trial&arg=0");
-        await Wait(s, Msg.Start);
-        byte[] snapshot = await Wait(s, Msg.Snapshot);
-        var info = new FieldInfo();
-        Codec.Read(new Duel(Build.Fair(ClassId.Flamecaller, Loadout.Starter), null, Season.Trials[0].Arena, Duel.NoRing), new BinaryReader(new MemoryStream(snapshot)), false, info);
-        Assert.NotEqual("", info.Line);
+        Assert.Equal(1, (await Wait(s, Msg.Start))[0]);
+        var g = new Guest(Build.Fair(ClassId.Flamecaller, Loadout.Starter), Season.Trials[0].Arena);
+        g.Snapshot(new BinaryReader(new MemoryStream(await Wait(s, Msg.Snapshot))));
+        Assert.NotEqual("", g.Field.Line);
+        Assert.True(g.Hold > 1);                // still counting down
         await Send(s, Msg.Surrender, []);
-        JsonElement r = JsonSerializer.Deserialize<JsonElement>(await Wait(s, Msg.Result));
+        JsonElement r = Text(await Wait(s, Msg.Result));
         Assert.Equal(0, r.GetProperty("score").GetInt32());
     }
 
     [Fact]
-    public async Task Private_rooms_pair_by_code()
+    public async Task Friends_meet_in_a_private_room_and_the_host_starts()
+    {
+        Player a = await Guest(0), b = await Guest(3), c = await Guest(1);
+        using WebSocket wa = await Play(a, ClassId.Guardian, "mode=host&arg=squad");
+        string code = Text(await Wait(wa, Msg.Lobby)).GetProperty("room").GetString();
+        using WebSocket wb = await Play(b, ClassId.Shaman, "mode=join&arg=" + code.ToLowerInvariant());
+        Assert.False(Text(await Wait(wb, Msg.Lobby)).GetProperty("host").GetBoolean());
+        JsonElement lobby = Text(await Wait(wa, Msg.Lobby));
+        Assert.Equal(2, lobby.GetProperty("names").GetArrayLength());
+        using (WebSocket wrong = await Play(c, ClassId.Hunter, "mode=join&arg=XXXXX")) Assert.Equal("no_room", Text(await Wait(wrong, Msg.Notice)).GetProperty("code").GetString());
+
+        await Send(wb, Msg.Accept, []);                                         // only the host decides
+        await Send(wa, Msg.Lobby, [(byte)Modes.Get("war").Id]);
+        Assert.Equal("war", Text(await Wait(wb, Msg.Lobby)).GetProperty("mode").GetString());
+        await Send(wa, Msg.Accept, []);
+        Guest ga = Begin(await Wait(wa, Msg.Start)), gb = Begin(await Wait(wb, Msg.Start));
+        Assert.Equal(20, ga.Roster.Length);
+        Assert.Equal(18, gb.Bots.Count(x => x));
+        await Send(wa, Msg.Surrender, []);
+        Assert.False(Text(await Wait(wa, Msg.Result)).GetProperty("rated").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_room_closes_with_its_host()
     {
         Player a = await Guest(0), b = await Guest(3);
-        using WebSocket wa = await Play(a, ClassId.Guardian, "mode=host");
-        string code = JsonSerializer.Deserialize<JsonElement>(await Wait(wa, Msg.Queue)).GetProperty("room").GetString();
+        WebSocket wa = await Play(a, ClassId.Guardian, "mode=host&arg=team");
+        string code = Text(await Wait(wa, Msg.Lobby)).GetProperty("room").GetString();
         using WebSocket wb = await Play(b, ClassId.Shaman, "mode=join&arg=" + code);
-        await Wait(wa, Msg.Found); await Wait(wb, Msg.Found);
+        await Wait(wb, Msg.Lobby);
+        wa.Abort();
+        Assert.Equal("room_closed", Text(await Wait(wb, Msg.Notice)).GetProperty("code").GetString());
     }
 
     // ---------------- season ----------------
@@ -315,19 +425,59 @@ public class ApiTests(Server server) : IClassFixture<Server>
         Assert.Equal(1L, await db.Value("select count(*) from characters where account_id = $1", 0L, best.Id));      // nothing permanent is lost
     }
 
+    static Played Did(Player p, int seat, int team, bool left = false, int place = 0) =>
+        new(p.Id, new PlayerInfo { Class = ClassId.Hunter, Loadout = Loadout.Starter }, seat, team, left, place, 3, 2, 1, 1, 400, 500);
+
     [Fact]
-    public async Task Ratings_reset_softly_and_friends_cannot_farm()
+    public async Task Friends_cannot_farm_duels_and_a_match_counts_once()
     {
         Db db = Service<Db>();
-        Player a = await Guest(0), b = await Guest(1);
+        Player a = await Guest(1), b = await Guest(1);
         int season = (await Service<Seasons>().Current()).Id;
-        Seat Seat(Player p, ClassId c) => new(new Client(null, p.Id, new Hero(Guid.Empty, "x", (int)c)) { Info = new PlayerInfo { Class = c, Loadout = Loadout.Starter } });
-        var last = (await MatchBook.Duel(db, season, Guid.NewGuid(), "ranked", Seat(a, ClassId.Guardian), Seat(b, ClassId.Hunter), 1, "fight", DateTime.UtcNow, 1, 1))[0];
-        Assert.Equal(1016, last.After);
-        for (int i = 0; i < 5; i++) last = (await MatchBook.Duel(db, season, Guid.NewGuid(), "ranked", Seat(a, ClassId.Guardian), Seat(b, ClassId.Hunter), 1, "fight", DateTime.UtcNow, 1, 1))[0];
+        ModeDef duel = Modes.Get("duel");
+        Task<Outcome[]> Book(Guid id, bool rated = true) => MatchBook.Battle(db, season, id, duel, "Court", rated, !rated, 0, 0, "fight", DateTime.UtcNow, [Did(a, 0, 0), Did(b, 1, 1)], DateTime.UtcNow);
+        Assert.Equal(1016, (await Book(Guid.NewGuid()))[0].After);
+        Outcome last = null;
+        for (int i = 0; i < 5; i++) last = (await Book(Guid.NewGuid()))[0];
         Assert.Equal(0, last.Change);
-        var id = Guid.NewGuid();
-        await MatchBook.Duel(db, season, id, "casual", Seat(a, ClassId.Guardian), Seat(b, ClassId.Hunter), 0, "fight", DateTime.UtcNow, 1, 1);
-        await Assert.ThrowsAsync<Npgsql.PostgresException>(() => MatchBook.Duel(db, season, id, "casual", Seat(a, ClassId.Guardian), Seat(b, ClassId.Hunter), 0, "fight", DateTime.UtcNow, 1, 1));
+        JsonElement mine = (await Json(await a.Http.GetAsync("/v1/season"))).GetProperty("ratings")[0];
+        Assert.Equal(6, mine.GetProperty("wins").GetInt32());
+        Assert.True((await Json(await a.Http.GetAsync("/v1/rankings/duel"))).GetProperty("me").GetProperty("score").GetInt32() > 1040);      // placements done
+        var twice = Guid.NewGuid();
+        await Book(twice, false);
+        await Assert.ThrowsAsync<Npgsql.PostgresException>(() => Book(twice, false));
+    }
+
+    [Fact]
+    public async Task Team_ratings_use_both_averages_and_leaving_is_a_loss()
+    {
+        Db db = Service<Db>();
+        Player[] p = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Guest(1)));
+        int season = (await Service<Seasons>().Current()).Id;
+        await db.Exec("insert into pvp_ratings(season_id, account_id, mode, rating) values ($1, $2, 'squad', 1400)", season, p[0].Id);
+        Outcome[] r = await MatchBook.Battle(db, season, Guid.NewGuid(), Modes.Get("squad"), "Old Shrine", true, false, 2, 0, "fight", DateTime.UtcNow, [Did(p[0], 0, 0), Did(p[1], 1, 1), Did(p[2], 2, 1), Did(p[3], 3, 0, left: true)], DateTime.UtcNow);
+        Assert.Equal(Scoring.Elo(1200, 1000, 1), r[0].Change);          // 1400 and 1000 against 1000 and 1000
+        Assert.Equal(Scoring.Elo(1000, 1200, 0), r[1].Change);
+        Assert.Equal(r[1].Change, r[2].Change);
+        Assert.Equal(Scoring.Elo(1200, 1000, 0), r[3].Change);          // the team won, the one who left did not
+        Assert.True(r[3].Change < 0);
+
+        Outcome[] alone = await MatchBook.Battle(db, season, Guid.NewGuid(), Modes.Get("showdown"), "Five Graves", true, false, 5, 2, "fight", DateTime.UtcNow, [Did(p[1], 0, 0, place: 4), Did(p[2], 1, 1, place: 8), Did(p[3], 2, 2, place: 1)], DateTime.UtcNow);
+        Assert.Equal(new[] { 0, -16, 16 }, alone.Select(o => o.Change));
+        Assert.Equal(1.0, alone[2].Score);
+        Assert.Equal(2, (await Json(await p[3].Http.GetAsync("/v1/season"))).GetProperty("ratings").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task A_raid_helps_everybody_once_a_day()
+    {
+        Db db = Service<Db>();
+        Player p = await Guest(1);
+        SeasonInfo season = await Service<Seasons>().Current();
+        for (int i = 0; i < 3; i++) await MatchBook.Battle(db, season.Id, Guid.NewGuid(), Modes.Get("raid"), "Ash Circle", false, false, 3, 0, "fight", DateTime.UtcNow, [Did(p, 0, 0)], DateTime.UtcNow);
+        JsonElement s = await Json(await p.Http.GetAsync("/v1/season"));
+        Assert.Equal(40, s.GetProperty("mine").GetInt64());
+        Assert.Equal(0, s.GetProperty("ratings").GetArrayLength());
+        Assert.Equal(330, s.GetProperty("passXp").GetInt32());
     }
 }

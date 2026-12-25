@@ -79,8 +79,9 @@ public class Admin(Db db, Hub hub, Seasons seasons, Shop shop, IConfiguration co
             purchases = await shop.History(id), matches = await MatchBook.History(db, id)
         });
         view.MapGet("/matches", async (string? mode, int? page) => await db.All("""
-            select m.id, m.mode, m.finished_at, m.reason, string_agg(coalesce(c.name, '?') || ' (' || r.score || ', ' || r.rating_change || ')', ' - ' order by p.side)
-            from matches m join match_participants p on p.match_id = m.id join match_results r on r.match_id = m.id and r.side = p.side left join characters c on c.account_id = p.account_id
+            select m.id, m.mode, m.finished_at, m.reason || case when m.friends then ', friends' when m.rated then ', rated' else '' end || case when m.bots > 0 then ', ' || m.bots || ' bots' else '' end,
+                string_agg(coalesce(c.name, '?') || ' (' || r.score || ', ' || r.rating_change || ', ' || r.kills || '/' || r.deaths || ')', ' - ' order by p.seat)
+            from matches m join match_participants p on p.match_id = m.id join match_results r on r.match_id = m.id and r.seat = p.seat left join characters c on c.account_id = p.account_id
             where ($1 = '' or m.mode = $1) group by m.id order by m.finished_at desc limit $2 offset $3
             """, r => new { id = r.GetGuid(0), mode = r.GetString(1), at = r.GetDateTime(2), reason = r.GetString(3), players = r.GetString(4) }, mode ?? "", Page, Page * Math.Max(0, page ?? 0)));
         view.MapGet("/rankings/{category}", (string category, int? vocation) => seasons.Rankings(Guid.Empty, category, vocation ?? -1));

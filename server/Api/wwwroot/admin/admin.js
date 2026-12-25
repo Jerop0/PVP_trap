@@ -62,10 +62,10 @@ const tabs = {
       button('Rename', () => change('Rename ' + r.name, `players/${r.id}/rename`, [{ name: 'value', label: 'New name', value: r.name }])),
       button('Ban', () => change('Ban ' + r.name, `players/${r.id}/ban`, [{ name: 'value', label: 'Days (0 lifts the ban)', type: 'number', value: '7' }]))])];
   },
-  async Duels() { return [table(await api(`matches?mode=${encodeURIComponent(search)}&page=${page}`), ['mode', 'players', 'reason', 'at'])]; },
+  async Battles() { return [table(await api(`matches?mode=${encodeURIComponent(search)}&page=${page}`), ['mode', 'players', 'reason', 'at'])]; },
   async Rankings() {
     const parts = [];
-    for (const c of ['overall', 'pvp', 'missions', 'hunt']) { const r = await api('rankings/' + c); parts.push(el('h3', {}, c), table(r.top.slice(0, 25), ['rank', 'name', 'vocation', 'score'])); }
+    for (const c of ['overall', 'duel', 'squad', 'team', 'war', 'showdown', 'missions', 'hunt']) { const r = await api('rankings/' + c); parts.push(el('h3', {}, c), table(r.top.slice(0, 25), ['rank', 'name', 'vocation', 'score'])); }
     return parts;
   },
   async Season() {
@@ -98,8 +98,8 @@ const tabs = {
   },
   async Log() { return [table(await api(`logs?search=${encodeURIComponent(search)}&page=${page}`), ['at', 'admin', 'action', 'target', 'before', 'after', 'reason'])]; }
 };
-const paged = ['Players', 'Duels', 'Shop', 'Log'];
-const hints = { Players: 'Name or id', Duels: 'ranked, casual or room', Shop: 'granted, pending, refunded', Log: 'Player, admin or action' };
+const paged = ['Players', 'Battles', 'Shop', 'Log'];
+const hints = { Players: 'Name or id', Battles: 'duel, squad, team, war, showdown or raid', Shop: 'granted, pending, refunded', Log: 'Player, admin or action' };
 
 async function open(name) {
   if (name !== tab) { page = 0; search = ''; }

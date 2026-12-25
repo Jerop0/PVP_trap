@@ -12,6 +12,9 @@ public record Entry(long Rank, Guid AccountId, string Name, int Vocation, int Sc
 
 public class Seasons(Db db, IConfiguration config, ILogger<Seasons> log)
 {
+    // One ranking per battle mode, then trials, boss hunt and all together.
+    public static readonly string[] Ladders = Modes.All.Where(m => m.Ladder).Select(m => m.Key).ToArray(), Categories = [.. Ladders, "missions", "hunt", "overall"];
+
     static SeasonInfo Map(Npgsql.NpgsqlDataReader r) => new(r.GetInt32(0), r.GetString(1), r.GetDateTime(2), r.GetDateTime(3), r.GetInt64(4), r.GetInt64(5));
     const string Columns = "id, name, starts_at, ends_at, target, contribution";
 
@@ -30,8 +33,8 @@ public class Seasons(Db db, IConfiguration config, ILogger<Seasons> log)
         var made = (await q.One($"insert into seasons(name, starts_at, ends_at, target) values ($1, $2, $3, $4) returning {Columns}", Map, $"The Fifth Bell {number}", from, from.AddDays(config.GetValue("SEASON_DAYS", Season.Days)), target))!;
         // Everybody who played keeps half of the distance to 1000.
         await q.Exec("""
-            insert into pvp_ratings(season_id, account_id, rating, peak)
-            select $1, account_id, 1000 + round((rating - 1000) * 0.5)::int, 1000 + round((rating - 1000) * 0.5)::int from pvp_ratings
+            insert into pvp_ratings(season_id, account_id, mode, rating, peak)
+            select $1, account_id, mode, 1000 + round((rating - 1000) * 0.5)::int, 1000 + round((rating - 1000) * 0.5)::int from pvp_ratings
             where season_id = (select max(id) from seasons where state = 'finished') on conflict do nothing
             """, made.Id);
         await q.Exec("insert into invasion_events(season_id, week, name) values ($1, 1, $2) on conflict do nothing", made.Id, Season.WeekNames[0]);
@@ -54,7 +57,7 @@ public class Seasons(Db db, IConfiguration config, ILogger<Seasons> log)
         int changed = await q.Exec("update seasons set state = 'finished', outcome = case when contribution >= target then 'saved' else 'fallen' end where id = $1 and state = 'active'", id);
         if (changed == 0) return false;
         bool saved = await q.Value("select outcome from seasons where id = $1", "", id) == "saved";
-        foreach (string category in new[] { "pvp", "missions", "hunt", "overall" })
+        foreach (string category in Categories)
             await q.Exec("""
                 insert into season_rewards(season_id, account_id, category, rank, score)
                 select season_id, account_id, category, rank() over (order by score desc, tiebreak), score from leaderboard_entries where season_id = $1 and category = $2
@@ -62,14 +65,13 @@ public class Seasons(Db db, IConfiguration config, ILogger<Seasons> log)
                 """, id, category);
 
         var players = await q.All("""
-            select p.account_id, coalesce(r.rating, 0), coalesce(r.wins + r.losses + r.draws, 0), coalesce(o.rank, 0),
-                   exists(select 1 from invasion_contributions i where i.season_id = $1 and i.account_id = p.account_id)
-            from season_progress p left join pvp_ratings r on r.season_id = $1 and r.account_id = p.account_id
-            left join season_rewards o on o.season_id = $1 and o.account_id = p.account_id and o.category = 'overall' where p.season_id = $1
-            """, r => (Id: r.GetGuid(0), Rating: r.GetInt32(1), Games: r.GetInt32(2), Rank: r.GetInt32(3), Helped: r.GetBoolean(4)), id);
+            select p.account_id, coalesce((select max(r.rating) from pvp_ratings r where r.season_id = $1 and r.account_id = p.account_id and r.wins + r.losses + r.draws >= $2), -1),
+                   coalesce(o.rank, 0), exists(select 1 from invasion_contributions i where i.season_id = $1 and i.account_id = p.account_id)
+            from season_progress p left join season_rewards o on o.season_id = $1 and o.account_id = p.account_id and o.category = 'overall' where p.season_id = $1
+            """, r => (Id: r.GetGuid(0), Rating: r.GetInt32(1), Rank: r.GetInt32(2), Helped: r.GetBoolean(3)), id, Scoring.Placements);
         foreach (var p in players)
         {
-            int runes = p.Games >= Scoring.Placements ? Scoring.SeasonRunes(Scoring.Division(p.Rating)) : 0;
+            int runes = p.Rating >= 0 ? Scoring.SeasonRunes(Scoring.Division(p.Rating)) : 0;         // the best ladder counts
             if (p.Rank is > 0 and <= 100) runes += p.Rank == 1 ? 200 : p.Rank <= 10 ? 120 : 60;
             if (p.Helped) runes += saved ? 30 : 10;
             if (runes == 0) continue;
@@ -90,12 +92,12 @@ public class Seasons(Db db, IConfiguration config, ILogger<Seasons> log)
 
     // ---------------- verified results only: these are called by the fight server, never by a phone ----------------
 
-    static Task Touch(Q q, int season, Guid account, int xp) => q.Exec("""
+    public static Task Touch(Q q, int season, Guid account, int xp) => q.Exec("""
         insert into season_progress(season_id, account_id, pass_xp) values ($1, $2, $3)
         on conflict (season_id, account_id) do update set pass_xp = season_progress.pass_xp + excluded.pass_xp
         """, season, account, xp);
 
-    static async Task Contribute(Q q, int season, Guid account, string source, int points)
+    public static async Task Contribute(Q q, int season, Guid account, string source, int points)
     {
         int n = await q.Exec("insert into invasion_contributions(season_id, account_id, source, points) values ($1, $2, $3, $4) on conflict do nothing", season, account, source, points);
         if (n > 0) await q.Exec("update seasons set contribution = contribution + $2 where id = $1 and state = 'active'", season, (long)points);
@@ -138,13 +140,13 @@ public class Seasons(Db db, IConfiguration config, ILogger<Seasons> log)
         return 0;
     });
 
-    // Works out all four scores of one player from the stored results.
+    // Works out all scores of one player from the stored results.
     public static async Task Recount(Q q, int season, Guid account, int vocation)
     {
         var m = await q.One("select coalesce(sum(score), 0)::int, coalesce(sum(seconds), 0)::real from mission_results where season_id = $1 and account_id = $2", r => (Points: r.GetInt32(0), Time: r.GetFloat(1)), season, account);
-        var p = await q.One("select rating, wins + losses + draws from pvp_ratings where season_id = $1 and account_id = $2", r => (Rating: r.GetInt32(0), Games: r.GetInt32(1)), season, account);
+        var ladders = await q.All("select mode, rating from pvp_ratings where season_id = $1 and account_id = $2 and wins + losses + draws >= $3", r => (Mode: r.GetString(0), Rating: r.GetInt32(1)), season, account, Scoring.Placements);
         var hunts = await q.All("select week, kills, seconds from boss_hunt_results where season_id = $1 and account_id = $2", r => (Week: (int)r.GetInt16(0), Kills: r.GetInt32(1), Time: r.GetFloat(2)), season, account);
-        int rating = p.Games >= Scoring.Placements ? p.Rating : 0;
+        int rating = ladders.Count > 0 ? ladders.Max(l => l.Rating) : 0;
         var weeks = new int[Season.Weeks];
         foreach (var h in hunts) weeks[h.Week - 1] = h.Kills;
 
@@ -156,7 +158,7 @@ public class Seasons(Db db, IConfiguration config, ILogger<Seasons> log)
                 """, season, category, account, (short)vocation, score, tie);
         }
         await Put("missions", m.Points, m.Time);
-        await Put("pvp", rating, 0);
+        foreach (var l in ladders) await Put(l.Mode, l.Rating, 0);
         if (hunts.Count > 0) { var best = hunts.OrderByDescending(h => h.Kills).ThenBy(h => h.Time).First(); await Put("hunt", best.Kills, best.Time); }
         await Put("overall", Scoring.Overall(m.Points, rating, weeks), 0);
     }
@@ -167,7 +169,7 @@ public class Seasons(Db db, IConfiguration config, ILogger<Seasons> log)
 
     public async Task<object> Rankings(Guid account, string category, int vocation)
     {
-        if (category is not ("pvp" or "missions" or "hunt" or "overall")) throw new ApiError(400, "bad_category", "Unknown ranking.");
+        if (!Categories.Contains(category)) throw new ApiError(400, "bad_category", "Unknown ranking.");
         SeasonInfo s = await Current();
         const string ranked = """
             with board as (select rank() over (order by e.score desc, e.tiebreak) place, e.account_id, c.name, e.vocation, e.score, e.tiebreak, e.previous_rank
@@ -191,14 +193,14 @@ public class Seasons(Db db, IConfiguration config, ILogger<Seasons> log)
         long mine = await db.Value("select coalesce(sum(points), 0)::bigint from invasion_contributions where season_id = $1 and account_id = $2", 0L, s.Id, account);
         var trials = await db.All("select mission_id, score, stars, seconds from mission_results where season_id = $1 and account_id = $2", r => new { id = int.Parse(r.GetString(0)[6..]), score = r.GetInt32(1), stars = r.GetInt16(2), seconds = r.GetFloat(3) }, s.Id, account);
         var claimed = await db.All("select key from reward_claims where account_id = $1 and key like $2", r => r.GetString(0), account, $"pass.{s.Id}.%");
-        var rating = await db.One("select rating, peak, wins, losses, draws, streak, best_streak from pvp_ratings where season_id = $1 and account_id = $2",
-            r => new { rating = r.GetInt32(0), peak = r.GetInt32(1), wins = r.GetInt32(2), losses = r.GetInt32(3), draws = r.GetInt32(4), streak = r.GetInt32(5), bestStreak = r.GetInt32(6) }, s.Id, account);
+        var ratings = await db.All("select rating, peak, wins, losses, draws, streak, best_streak, mode from pvp_ratings where season_id = $1 and account_id = $2",
+            r => new { rating = r.GetInt32(0), peak = r.GetInt32(1), wins = r.GetInt32(2), losses = r.GetInt32(3), draws = r.GetInt32(4), streak = r.GetInt32(5), bestStreak = r.GetInt32(6), mode = r.GetString(7) }, s.Id, account);
         string last = await db.Value("select outcome from seasons where state = 'finished' order by id desc limit 1", "");
         bool defended = await db.Value("select count(*) from invasion_contributions where season_id = $1 and account_id = $2 and source = $3", 0L, s.Id, account, "defense." + now.ToString("yyyyMMdd")) > 0;
         return new
         {
             id = s.Id, name = s.Name, startsAt = s.StartsAt, endsAt = s.EndsAt, week = s.Week(now), target = s.Target, contribution = s.Contribution, mine, defended, lastOutcome = last,
-            passXp = progress.Xp, premium = progress.Premium, claimed, trials, rating
+            passXp = progress.Xp, premium = progress.Premium, claimed, trials, ratings
         };
     }
 

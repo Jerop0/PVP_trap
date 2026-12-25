@@ -9,7 +9,7 @@ using RuneTrap.Core;
 namespace RuneTrap.Api;
 
 // One connected phone.
-public class Client(WebSocket socket, Guid account, Hero hero)
+public class Client(WebSocket socket, Guid account, Hero hero) : IChannel
 {
     readonly Channel<byte[]> outbox = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(120) { SingleReader = true });
     public readonly ConcurrentQueue<byte[]> Inbox = new();
@@ -19,10 +19,15 @@ public class Client(WebSocket socket, Guid account, Hero hero)
     public PlayerInfo Info { get; set; }
     public Task<PlayerInfo> InfoArrived => info.Task;
     public volatile bool Gone;
+    volatile bool finished;             // the last message is on its way
 
-    public void Send(Msg type, byte[] data)
+    public bool Closed => Gone || finished;
+    public bool Read(out byte[] message) => Inbox.TryDequeue(out message!);
+    public void Close() => Drop();
+
+    public void Send(Msg type, byte[] data, bool droppable = false)
     {
-        if (Gone) return;
+        if (Closed) return;
         var m = new byte[data.Length + 1];
         m[0] = (byte)type;
         data.CopyTo(m, 1);
@@ -30,7 +35,7 @@ public class Client(WebSocket socket, Guid account, Hero hero)
     }
 
     public void Send(Msg type, object json) => Send(type, JsonSerializer.SerializeToUtf8Bytes(json, Json.Options));
-    public void Finish() => outbox.Writer.TryComplete();
+    public void Finish() { finished = true; outbox.Writer.TryComplete(); }
     public void Drop() { Gone = true; outbox.Writer.TryComplete(); try { socket.Abort(); } catch (ObjectDisposedException) { } }
 
     public async Task Run(CancellationToken stop)
@@ -62,7 +67,7 @@ public class Client(WebSocket socket, Guid account, Hero hero)
             } while (!r.EndOfMessage);
             long now = Environment.TickCount64 / 1000;
             if (now != second) { second = now; inSecond = 0; }
-            if (++inSecond > 120 || size == 0) return;     // flooding
+            if (++inSecond > 120 * Room.Speed || size == 0) return;     // flooding
             byte[] m = buffer.AsSpan(0, size).ToArray();
             if (m[0] == (byte)Msg.Ping) Send(Msg.Pong, m[1..]);
             else if (m[0] == (byte)Msg.Info)
@@ -88,63 +93,28 @@ public class Client(WebSocket socket, Guid account, Hero hero)
 
 public static class Json { public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web); }
 
-public class Seat(Client client)
-{
-    public readonly Guid Account = client.Account;
-    public readonly PlayerInfo Info = client.Info;
-    public Client Client = client;
-    public readonly CommandBuffer Input = new();
-    public bool Accepted, Surrendered;
-    public float Away;                  // seconds without a connection
-
-    // Reads everything the phone sent since the last tick.
-    public void Drain(bool flip)
-    {
-        while (Client.Inbox.TryDequeue(out byte[]? m))
-        {
-            if (m[0] == (byte)Msg.Accept) Accepted = true;
-            else if (m[0] == (byte)Msg.Surrender) Surrendered = true;
-            else if (m[0] == (byte)Msg.Command)
-            {
-                try { Input.Put(CommandCodec.Read(new BinaryReader(new MemoryStream(m, 1, m.Length - 1)), flip)); }
-                catch (Exception e) when (e is IOException or InvalidDataException) { Client.Drop(); }
-            }
-        }
-        if (Client.Gone) { if (Away == 0) Input.Clear(); Away += Duel.Tick; } else Away = 0;
-    }
-}
-
 public abstract class Room
 {
     public const float Grace = 20, CountdownSeconds = 3.5f;
+    public static double Speed = 1;                             // only the tests change this
     public readonly Guid Id = Guid.NewGuid();
     public readonly DateTime Started = DateTime.UtcNow;
-    public Seat[] Seats = [];
     public abstract string Mode { get; }
-    public abstract byte[] StartMessage(int side, bool resumed);
+    public abstract IEnumerable<string> Names { get; }          // real players
     public abstract Task Run(CancellationToken stop);
-
-    // The same player came back: hand over the new connection and show the fight again.
-    public void Resume(Client c)
-    {
-        int side = Array.FindIndex(Seats, s => s.Account == c.Account);
-        if (side < 0) return;
-        Client old = Seats[side].Client;
-        Seats[side].Client = c;
-        if (old != c) old.Drop();
-        c.Send(Msg.Start, StartMessage(side, true));
-    }
+    public abstract void Resume(Client c);                      // the same player came back: show the fight again
+    public abstract void Drop();
 
     // Calls step 30 times per second until it returns false. A slow moment is caught up, but never more than 5 steps.
     protected static async Task Loop(Func<bool> step, CancellationToken stop)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(16));
         var clock = Stopwatch.StartNew();
-        double done = 0;
+        double done = 0, most = 5 * Duel.Tick * Speed;
         while (await timer.WaitForNextTickAsync(stop))
         {
-            double now = clock.Elapsed.TotalSeconds;
-            if (now - done > 5 * Duel.Tick) done = now - 5 * Duel.Tick;
+            double now = clock.Elapsed.TotalSeconds * Speed;
+            if (now - done > most) done = now - most;
             while (done + Duel.Tick <= now)
             {
                 done += Duel.Tick;
@@ -154,79 +124,130 @@ public abstract class Room
     }
 }
 
-// Two players. The server runs the rules; nobody can send a winner.
-public class DuelRoom(Seat a, Seat b, string mode, Func<DuelRoom, string, Task> settle) : Room
+// One battle with one to twenty real players. Bots take the empty places and everybody can see who is one.
+// The server runs the rules; nobody can send a winner.
+public class BattleRoom : Room
 {
-    public readonly Duel Duel = new(Build.Fair(a.Info.Class, a.Info.Loadout), Build.Fair(b.Info.Class, b.Info.Loadout), Arenas.Court, 0, (uint)Random.Shared.Next(1, int.MaxValue));
-    public override string Mode => mode;
+    public readonly ModeDef Def;
+    public readonly Guid[] Accounts;
+    public readonly BattleHost Host;
+    public readonly bool Rated, Friends;
+    public string Reason = "fight";
+    readonly Client[] clients;
+    readonly bool[] told;
+    readonly Func<BattleRoom, Task> settle;
+    readonly Action<Guid, Room> release;
 
-    public override byte[] StartMessage(int side, bool resumed)
+    public BattleRoom(ModeDef mode, IReadOnlyList<Client> people, IReadOnlyList<int> ratings, bool friends, Func<BattleRoom, Task> settle, Action<Guid, Room> release)
     {
-        var s = new MemoryStream();
-        var w = new BinaryWriter(s);
-        w.Write((byte)0); w.Write((byte)side); w.Write((byte)(mode == "ranked" ? 1 : 0)); w.Write((byte)0); w.Write(resumed);
-        w.Write(Seats[1 - side].Info.Write());
-        return s.ToArray();
+        Def = mode;
+        Friends = friends;
+        this.settle = settle;
+        this.release = release;
+        // The strongest first, then to the teams in the order 0 1 1 0 0 1 1 0: both sides end up equally strong.
+        int[] order = Enumerable.Range(0, people.Count).OrderByDescending(i => friends ? 0 : ratings[i]).ToArray();
+        clients = order.Select(i => people[i]).ToArray();
+        Accounts = clients.Select(c => c.Account).ToArray();
+        told = new bool[clients.Length];
+        int[] teams = Enumerable.Range(0, clients.Length).Select(i => mode.TwoSides ? (i + 1) / 2 % 2 : mode.Teams == 1 ? 0 : i).ToArray();
+        Rated = !friends && mode.Ladder && clients.Length >= 2 && (!mode.TwoSides || teams.Count(t => t == 0) * 2 == clients.Length);
+        int seed = Random.Shared.Next(1, 0xFFFFFF);
+        float skill = mode.Ladder && !friends ? Profile.BotSkill((int)ratings.Average()) : 0.5f;
+        Host = new BattleHost(mode, Random.Shared.Next(mode.Maps.Length), BattleHost.Fill(mode, clients.Select(c => c.Info).ToList(), skill, seed, teams), (uint)seed);
+        for (int i = 0; i < clients.Length; i++) Host.Join(i, clients[i]);
     }
+
+    public override string Mode => Def.Key;
+    public override IEnumerable<string> Names => clients.Select(c => c.Info.Name);
+    public Client ClientOf(int seat) => clients[seat];
+    public bool Told(int seat) => told[seat];
+    public bool Left(BattleHost.Seat s) => s.GaveUp || s.Away > Grace;
+
+    public override void Resume(Client c)
+    {
+        int i = Array.IndexOf(Accounts, c.Account);
+        if (i < 0) return;
+        Client old = clients[i];
+        clients[i] = c;
+        c.Send(Msg.Start, Host.StartMessage(i));
+        Host.Seats[i].Link = c;
+        if (old != c) old.Drop();
+    }
+
+    public override void Drop() { foreach (Client c in clients) c.Drop(); }
 
     public override async Task Run(CancellationToken stop)
     {
-        Seats = [a, b];
-        for (int i = 0; i < 2; i++) Seats[i].Client.Send(Msg.Found, new { name = Seats[1 - i].Info.Name, vocation = (int)Seats[1 - i].Info.Class, seconds = 12 });
-
-        float wait = 12;
+        foreach (BattleHost.Seat s in Host.Seats) Host.SendStart(s);
         await Loop(() =>
         {
-            foreach (Seat s in Seats) s.Drain(false);
-            wait -= Duel.Tick;
-            return wait > 0 && !Seats.All(s => s.Accepted) && !Seats.Any(s => s.Client.Gone || s.Surrendered);
+            if (Host.Battle.Over) return false;
+            CheckLeft();
+            Host.Step(null);
+            return true;
         }, stop);
-        if (!Seats.All(s => s.Accepted))
-        {
-            foreach (Seat s in Seats) { s.Client.Send(Msg.Notice, new { code = s.Accepted ? "requeue" : "missed", text = s.Accepted ? "The other player was not ready." : "You were not ready in time." }); s.Client.Finish(); }
-            return;
-        }
+        await settle(this);
+        foreach (Client c in clients) c.Finish();
+    }
 
-        for (int i = 0; i < 2; i++) { Seats[i].Input.Clear(); Seats[i].Client.Send(Msg.Start, StartMessage(i, false)); }
-        float countdown = CountdownSeconds;
-        string reason = "fight";
-        await Loop(() =>
-        {
-            for (int i = 0; i < 2; i++) Seats[i].Drain(i == 1);
-            for (int i = 0; i < 2 && !Duel.Over; i++)
+    void CheckLeft()
+    {
+        List<BattleHost.Seat> seats = Host.Seats;
+        bool[] left = seats.Select(Left).ToArray();
+        if (left.All(l => l)) { Reason = "left"; Host.Battle.End(-1); }
+        else if (Def.TwoSides)
+            for (int t = 0; t < 2; t++)
             {
-                if (Seats[i].Surrendered) { reason = "surrender"; Duel.Finish(1 - i); }
-                else if (Seats[i].Away > Grace) { reason = "left"; Duel.Finish(1 - i); }
+                int[] side = seats.Where(s => Host.Battle.Roster[s.Index].Team == t).Select(s => s.Index).ToArray();
+                if (side.Length == 0 || !side.All(i => left[i])) continue;
+                Reason = seats[side[0]].GaveUp ? "surrender" : "left";
+                Host.Battle.End(1 - t);
             }
-            if (countdown > 0) countdown -= Duel.Tick;
-            else if (!Duel.Over) Duel.Step(Seats[0].Input.Take(Duel, Duel.Fighters[0]), Seats[1].Input.Take(Duel, Duel.Fighters[1]));
-            byte[] snapshot = Codec.Write(Duel, null);
-            foreach (Seat s in Seats) s.Client.Send(Msg.Snapshot, snapshot);
-            return !Duel.Over;
-        }, stop);
-        await settle(this, reason);
-        foreach (Seat s in Seats) s.Client.Finish();
+        if (Host.Battle.Over) return;
+        // Whoever gives up a team battle may go. A bot plays on, and the battle counts as lost.
+        foreach (BattleHost.Seat s in seats)
+        {
+            if (!s.GaveUp || told[s.Index]) continue;
+            told[s.Index] = true;
+            clients[s.Index].Send(Msg.Result, new { mode = Mode, won = false, left = true, rated = Rated, reason = "surrender" });
+            clients[s.Index].Finish();
+            release(Accounts[s.Index], this);
+        }
     }
 }
 
 // One player against monsters: season trials, the daily defense and the weekly boss hunt.
-public class SoloRoom(Seat seat, string mode, int index, int week, int season, Func<SoloRoom, Task> settle) : Room
+public class SoloRoom(Client client, string mode, int index, int week, int season, Func<SoloRoom, Task> settle) : Room
 {
+    readonly InputQueue input = new();
+    SoloFeed feed = null!;
+    bool surrendered;
+    float away;                         // seconds without a connection
     public Encounter Encounter = null!;
     public int Kills, Stars, Boss;
     public int Trial => index;
     public int Week => week;
     public int SeasonId => season;
     public float Seconds, LastKill;
-    public Seat Player => seat;
+    public Client Client = client;
     public override string Mode => mode;
+    public override IEnumerable<string> Names => [Client.Info.Name];
+    public override void Drop() => Client.Drop();
 
-    public override byte[] StartMessage(int side, bool resumed)
+    byte[] StartMessage(bool resumed)
     {
         var s = new MemoryStream();
         var w = new BinaryWriter(s);
-        w.Write((byte)(mode == "trial" ? 1 : mode == "defense" ? 2 : 3)); w.Write((byte)0); w.Write((byte)(mode == "hunt" ? Boss : index)); w.Write((byte)Math.Min(255, Kills)); w.Write(resumed);
+        w.Write((byte)(mode == "trial" ? 1 : mode == "defense" ? 2 : 3)); w.Write((byte)(mode == "hunt" ? Boss : index)); w.Write((byte)Math.Min(255, Kills)); w.Write(resumed);
         return s.ToArray();
+    }
+
+    public override void Resume(Client c)
+    {
+        Client old = Client;
+        c.Send(Msg.Start, StartMessage(true));
+        Client = c;
+        if (old != c) old.Drop();
     }
 
     // Everybody meets the same bosses in the same order for one week.
@@ -237,23 +258,40 @@ public class SoloRoom(Seat seat, string mode, int index, int week, int season, F
         Boss = BossOf(season, week, Kills);
         Mission m = mode == "trial" ? Season.Trials[index] : mode == "defense" ? Season.Defense : Missions.Hunt(Kills, NetConfig.DuelLevel, Boss);
         uint seed = mode == "hunt" ? (uint)(season * 1000 + week * 100 + Kills + 1) : (uint)Random.Shared.Next(1, int.MaxValue);
-        Encounter = new Encounter(m, Build.Fair(seat.Info.Class, seat.Info.Loadout), seed, health);
-        seat.Input.Clear();
-        seat.Client.Send(Msg.Start, StartMessage(0, false));
+        Encounter = new Encounter(m, Build.Fair(Client.Info.Class, Client.Info.Loadout), seed, health);
+        feed = new SoloFeed(Encounter);
+        input.Clear();
+        Client.Send(Msg.Start, StartMessage(false));
+    }
+
+    void Drain()
+    {
+        Client c = Client;
+        while (c.Read(out byte[] m))
+        {
+            if (m[0] == (byte)Msg.Surrender) surrendered = true;
+            else if (m[0] == (byte)Msg.Command)
+            {
+                try { Command k = CommandCodec.Read(new BinaryReader(new MemoryStream(m, 1, m.Length - 1)), false, out ushort number); input.Put(number, k); }
+                catch (Exception e) when (e is IOException or InvalidDataException) { c.Drop(); }
+            }
+        }
+        if (c.Gone) { if (away == 0) input.Clear(); away += Duel.Tick; } else away = 0;
     }
 
     public override async Task Run(CancellationToken stop)
     {
-        Seats = [seat];
         Begin(0);
         float countdown = CountdownSeconds, rest = 0;
         await Loop(() =>
         {
-            seat.Drain(false);
-            if (seat.Surrendered || seat.Away > Grace || Seconds > 900) Encounter.Duel.Finish(1);
+            Drain();
+            if (surrendered || away > Grace || Seconds > 900) Encounter.Duel.Finish(1);
+            Command c = input.Take(Encounter.Duel, Encounter.Hero);
             if (countdown > 0) countdown -= Duel.Tick;
-            else if (!Encounter.Duel.Over) { Encounter.Step(seat.Input.Take(Encounter.Duel, Encounter.Hero)); Seconds += Duel.Tick; }
-            seat.Client.Send(Msg.Snapshot, Codec.Write(Encounter.Duel, Encounter));
+            else if (!Encounter.Duel.Over) { Encounter.Step(c); Seconds += Duel.Tick; }
+            byte[]? snapshot = feed.AfterTick(input.Number, countdown);
+            if (snapshot != null) Client.Send(Msg.Snapshot, snapshot);
             if (!Encounter.Duel.Over) return true;
             if (mode != "hunt" || !Encounter.Won) return false;
             rest += Duel.Tick;
@@ -269,23 +307,26 @@ public class SoloRoom(Seat seat, string mode, int index, int week, int season, F
         }, stop);
         Stars = Encounter.Stars();
         await settle(this);
-        seat.Client.Finish();
+        Client.Finish();
     }
 }
 
-public class Hub(Db db, Seasons seasons, IHostApplicationLifetime life, ILogger<Hub> log)
+public class Hub(Db db, Seasons seasons, IConfiguration config, IHostApplicationLifetime life, ILogger<Hub> log)
 {
-    record Waiting(Client Client, string Mode, int Rating, DateTime Since);
+    class Waiting(Client client, ModeDef mode, int rating) { public readonly Client Client = client; public readonly ModeDef Mode = mode; public readonly int Rating = rating; public readonly DateTime Since = DateTime.UtcNow; public int Told; }
+    class Lobby(string code, ModeDef mode, Client host) { public readonly string Code = code; public ModeDef Mode = mode; public readonly List<Client> People = [host]; }
+
     readonly List<Waiting> queue = [];
-    readonly Dictionary<string, Client> rooms = [];
+    readonly Dictionary<string, Lobby> lobbies = [];
     readonly ConcurrentDictionary<Guid, Room> active = new();
     readonly ConcurrentDictionary<Guid, Client> online = new();
     readonly object gate = new();
+    readonly double fillAfter = config.GetValue("BOT_FILL_SECONDS", 20.0);
     bool pairing;
 
     public int Online => online.Count;
     public int Searching { get { lock (gate) return queue.Count; } }
-    public IEnumerable<object> Matches => active.Values.Distinct().Select(r => new { id = r.Id, mode = r.Mode, startedAt = r.Started, players = r.Seats.Select(s => s.Info.Name) });
+    public IEnumerable<object> Matches => active.Values.Distinct().Select(r => new { id = r.Id, mode = r.Mode, startedAt = r.Started, players = r.Names });
     public IEnumerable<object> Players => online.Values.Select(c => new { id = c.Account, name = c.Hero.Name, vocation = c.Hero.Vocation });
 
     public async Task Serve(WebSocket socket, Guid account, Hero hero, string mode, string argument, CancellationToken stop)
@@ -316,9 +357,9 @@ public class Hub(Db db, Seasons seasons, IHostApplicationLifetime life, ILogger<
             lock (gate)
             {
                 queue.RemoveAll(w => w.Client == c);
-                foreach (string key in rooms.Where(r => r.Value == c).Select(r => r.Key).ToList()) rooms.Remove(key);
+                Leave(c);
             }
-if (!online.ContainsKey(account)) await db.Exec("delete from matchmaking_queue where account_id = $1", account);
+            if (!online.ContainsKey(account)) await db.Exec("delete from matchmaking_queue where account_id = $1", account);
         }
     }
 
@@ -328,7 +369,7 @@ if (!online.ContainsKey(account)) await db.Exec("delete from matchmaking_queue w
         if ((int)p.Class != c.Hero.Vocation) throw new ApiError(409, "other_vocation", "This is not the vocation of your account.");
         var owned = (await db.All("select cosmetic_id from entitlements where account_id = $1", r => (int)r.GetInt16(0), c.Account)).ToHashSet();
         int Look(int id) { Cosmetic l = Cosmetics.Get(id); return l.Runes == 0 || owned.Contains(id) ? id : Cosmetics.Default(l.Kind).Id; }
-        p.Outfit = Look(p.Outfit); p.Wings = Look(p.Wings); p.Aura = Look(p.Aura); p.Spells = Look(p.Spells); p.Title = Look(p.Title);
+        p.Outfit = Look(p.Outfit); p.Wings = Look(p.Wings); p.Aura = Look(p.Aura); p.Spells = Look(p.Spells); p.Title = Look(p.Title); p.Skin = Look(p.Skin);
         p.Name = c.Hero.Name;
         return p;
     }
@@ -340,48 +381,95 @@ if (!online.ContainsKey(account)) await db.Exec("delete from matchmaking_queue w
         int week = s.Week(DateTime.UtcNow);
         switch (mode)
         {
-            case "ranked":
-            case "casual":
-                if (mode == "ranked" && DateTime.UtcNow >= s.EndsAt) throw new ApiError(409, "season_over", "The season just ended. A new one starts in a few minutes.");
-                int rating = await db.Value("select rating from pvp_ratings where season_id = $1 and account_id = $2", Scoring.StartRating, s.Id, c.Account);
+            case "host":
+                ModeDef? def = Modes.Get(argument) ?? Modes.All[0];
+                lock (gate)
+                {
+                    const string letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+                    string code;
+                    do code = string.Concat(Enumerable.Range(0, 5).Select(_ => letters[Random.Shared.Next(letters.Length)])); while (lobbies.ContainsKey(code));
+                    var l = lobbies[code] = new Lobby(code, def, c);
+                    Tell(l);
+                    Wake();
+                }
+                break;
+            case "join":
+                lock (gate)
+                {
+                    if (!lobbies.TryGetValue(argument.Trim().ToUpperInvariant(), out Lobby? l) || l.People[0].Account == c.Account) throw new ApiError(404, "no_room", "There is no room with this code.");
+                    if (l.People.Count >= l.Mode.Seats) throw new ApiError(409, "full", "This room is full.");
+                    l.People.Add(c);
+                    Tell(l);
+                }
+                break;
+            case "trial":
+                if (!int.TryParse(argument, out int trial) || !Season.TrialOpen(trial, week)) throw new ApiError(409, "closed", "This trial is not open yet.");
+                Start(new SoloRoom(c, "trial", trial, week, s.Id, SettleSolo), c.Account);
+                break;
+            case "defense":
+            case "hunt":
+                Start(new SoloRoom(c, mode, 0, week, s.Id, SettleSolo), c.Account);
+                break;
+            default:
+                ModeDef? battle = Modes.Get(mode);
+                if (battle == null) throw new ApiError(400, "bad_mode", "Unknown mode.");
+                if (battle.Ladder && DateTime.UtcNow >= s.EndsAt) throw new ApiError(409, "season_over", "The season just ended. A new one starts in a few minutes.");
+                int rating = await db.Value("select rating from pvp_ratings where season_id = $1 and account_id = $2 and mode = $3", Scoring.StartRating, s.Id, c.Account, mode);
                 await db.Exec("insert into matchmaking_queue(account_id, mode, rating) values ($1, $2, $3) on conflict (account_id) do update set mode = excluded.mode, rating = excluded.rating, joined_at = now()", c.Account, mode, rating);
                 lock (gate)
                 {
                     queue.RemoveAll(w => w.Client.Account == c.Account);
-                    queue.Add(new Waiting(c, mode, rating, DateTime.UtcNow));
-                    if (!pairing) { pairing = true; _ = Task.Run(Pair); }
+                    queue.Add(new Waiting(c, battle, rating));
+                    Wake();
                 }
-                c.Send(Msg.Queue, new { mode, rating });
                 break;
-            case "host":
-                string code;
-                lock (gate)
-                {
-                    const string letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-                    do code = string.Concat(Enumerable.Range(0, 5).Select(_ => letters[Random.Shared.Next(letters.Length)])); while (rooms.ContainsKey(code));
-                    rooms[code] = c;
-                }
-                c.Send(Msg.Queue, new { mode = "room", room = code });
-                break;
-            case "join":
-                Client? friend;
-                lock (gate) if (!rooms.Remove(argument.Trim().ToUpperInvariant(), out friend)) friend = null;
-                if (friend == null || friend.Gone || friend.Account == c.Account) throw new ApiError(404, "no_room", "There is no room with this code.");
-                Start(new DuelRoom(new Seat(friend), new Seat(c), "room", SettleDuel), friend.Account, c.Account);
-                break;
-            case "trial":
-                if (!int.TryParse(argument, out int trial) || !Season.TrialOpen(trial, week)) throw new ApiError(409, "closed", "This trial is not open yet.");
-                Start(new SoloRoom(new Seat(c), "trial", trial, week, s.Id, SettleSolo), c.Account);
-                break;
-            case "defense":
-            case "hunt":
-                Start(new SoloRoom(new Seat(c), mode, 0, week, s.Id, SettleSolo), c.Account);
-                break;
-            default: throw new ApiError(400, "bad_mode", "Unknown mode.");
         }
     }
 
-    // Pairs players with a similar rating. The longer somebody waits, the wider the search.
+    // ---------------- private rooms (only called inside the lock) ----------------
+
+    static void Tell(Lobby l)
+    {
+        for (int i = 0; i < l.People.Count; i++)
+            l.People[i].Send(Msg.Lobby, new { room = l.Code, mode = l.Mode.Key, seats = l.Mode.Seats, host = i == 0, names = l.People.Select(p => p.Info.Name) });
+    }
+
+    void Leave(Client c)
+    {
+        foreach (Lobby l in lobbies.Values.Where(l => l.People.Contains(c)).ToList())
+        {
+            if (l.People[0] == c)
+            {
+                lobbies.Remove(l.Code);
+                foreach (Client p in l.People.Skip(1)) { p.Send(Msg.Notice, new { code = "room_closed", text = "The host closed the room." }); p.Finish(); }
+            }
+            else { l.People.Remove(c); Tell(l); }
+        }
+    }
+
+    // The host changes the mode (one byte) or starts. A full room starts by itself.
+    void Rooms()
+    {
+        foreach (Lobby l in lobbies.Values.ToList())
+        {
+            bool go = l.People.Count >= l.Mode.Seats;
+            while (l.People[0].Inbox.TryDequeue(out byte[]? m))
+            {
+                if (m[0] == (byte)Msg.Accept) go = true;
+                else if (m[0] == (byte)Msg.Lobby && m.Length > 1 && Modes.Get(m[1]) is { } mode && mode.Seats >= l.People.Count) { l.Mode = mode; Tell(l); }
+            }
+            foreach (Client p in l.People.Skip(1)) p.Inbox.Clear();
+            if (!go || l.People.Any(p => p.Gone)) continue;
+            lobbies.Remove(l.Code);
+            Start(new BattleRoom(l.Mode, l.People, l.People.Select(_ => Scoring.StartRating).ToArray(), true, SettleBattle, Release), [.. l.People.Select(p => p.Account)]);
+        }
+    }
+
+    // ---------------- matchmaking ----------------
+
+    void Wake() { if (!pairing) { pairing = true; _ = Task.Run(Pair); } }
+
+    // Puts players with a similar rating together. The longer somebody waits, the wider the search; after a while bots take the empty places.
     async Task Pair()
     {
         while (!life.ApplicationStopping.IsCancellationRequested)
@@ -389,23 +477,38 @@ if (!online.ContainsKey(account)) await db.Exec("delete from matchmaking_queue w
             lock (gate)
             {
                 queue.RemoveAll(w => w.Client.Gone);
-                if (queue.Count == 0) { pairing = false; return; }
-                for (int i = 0; i < queue.Count; i++)
-                {
-                    Waiting a = queue[i];
-                    Waiting? best = queue.Skip(i + 1).Where(b => b.Mode == a.Mode && b.Client.Account != a.Client.Account && Math.Abs(a.Rating - b.Rating) <= Window(a, b)).MinBy(b => Math.Abs(a.Rating - b.Rating));
-                    if (best == null) continue;
-                    queue.Remove(a);
-                    queue.Remove(best);
-                    i--;
-                    Start(new DuelRoom(new Seat(a.Client), new Seat(best.Client), a.Mode, SettleDuel), a.Client.Account, best.Client.Account);
-                }
+                Rooms();
+                if (queue.Count == 0 && lobbies.Count == 0) { pairing = false; return; }
+                foreach (ModeDef mode in Modes.All) Search(mode);
             }
             await Task.Delay(400);
         }
     }
 
-    static double Window(Waiting a, Waiting b) => a.Mode == "casual" ? 100000 : 100 + 25 * Math.Max((DateTime.UtcNow - a.Since).TotalSeconds, (DateTime.UtcNow - b.Since).TotalSeconds);
+    void Search(ModeDef mode)
+    {
+        List<Waiting> all = queue.Where(w => w.Mode == mode).OrderBy(w => w.Since).ToList();
+        for (int i = 0; i < all.Count; i++)
+        {
+            Waiting first = all[i];
+            double waited = (DateTime.UtcNow - first.Since).TotalSeconds, window = mode.Ladder ? 100 + 25 * waited : 100000;
+            List<Waiting> near = all.Where(w => Math.Abs(w.Rating - first.Rating) <= window).OrderBy(w => w == first ? -1 : Math.Abs(w.Rating - first.Rating)).Take(mode.Seats).ToList();
+            if (near.Count < mode.Seats && waited < fillAfter)
+            {
+                if (first.Told != near.Count)
+                {
+                    first.Told = near.Count;
+                    first.Client.Send(Msg.Queue, new { mode = mode.Key, rating = first.Rating, people = near.Count, seats = mode.Seats, seconds = (int)Math.Ceiling(fillAfter - waited) });
+                }
+                continue;
+            }
+            foreach (Waiting w in near) { queue.Remove(w); all.Remove(w); }
+            i = -1;
+            Start(new BattleRoom(mode, near.Select(w => w.Client).ToList(), near.Select(w => w.Rating).ToList(), false, SettleBattle, Release), [.. near.Select(w => w.Client.Account)]);
+        }
+    }
+
+    void Release(Guid account, Room room) => active.TryRemove(new KeyValuePair<Guid, Room>(account, room));
 
     void Start(Room room, params Guid[] accounts)
     {
@@ -414,83 +517,38 @@ if (!online.ContainsKey(account)) await db.Exec("delete from matchmaking_queue w
         {
             try { await db.Exec("delete from matchmaking_queue where account_id = any($1)", accounts); await room.Run(life.ApplicationStopping); }
             catch (OperationCanceledException) { }
-            catch (Exception e) { log.LogError(e, "Room {Room} ({Mode}) failed", room.Id, room.Mode); foreach (Seat s in room.Seats) s.Client.Drop(); }
-            finally { foreach (Guid a in accounts) active.TryRemove(new KeyValuePair<Guid, Room>(a, room)); }
+            catch (Exception e) { log.LogError(e, "Room {Room} ({Mode}) failed", room.Id, room.Mode); room.Drop(); }
+            finally { foreach (Guid a in accounts) Release(a, room); }
         });
     }
 
-    async Task SettleDuel(DuelRoom r, string reason)
+    async Task SettleBattle(BattleRoom r)
     {
-        double score = r.Duel.Winner == 0 ? 1 : r.Duel.Winner == 1 ? 0 : 0.5;
-        var result = await MatchBook.Duel(db, (await seasons.Current()).Id, r.Id, r.Mode, r.Seats[0], r.Seats[1], score, reason, r.Started, r.Duel.Fighters[0].Dealt, r.Duel.Fighters[1].Dealt);
-        for (int i = 0; i < 2; i++)
-            r.Seats[i].Client.Send(Msg.Result, new { mode = r.Mode, won = r.Duel.Winner == i, draw = r.Duel.Winner < 0, reason, rating = result[i].After, change = result[i].Change });
-        log.LogInformation("Duel {Match} {Mode} finished: winner {Winner}, {Reason}", r.Id, r.Mode, r.Duel.Winner, reason);
+        Battle b = r.Host.Battle;
+        var played = r.Host.Seats.Select(s =>
+        {
+            Fighter f = b.Duel.Find(s.Index);
+            return new Played(r.Accounts[s.Index], s.Info, s.Index, b.Roster[s.Index].Team, r.Left(s), b.Place[s.Index], f.Kills, f.Deaths, f.Assists, f.Traps, Battle.Points(f), (int)f.Dealt);
+        }).ToList();
+        SeasonInfo season = await seasons.Current();
+        Outcome[] result = await MatchBook.Battle(db, season.Id, r.Id, r.Def, b.Map.Name, r.Rated, r.Friends, b.Roster.Count - played.Count, b.Winner, r.Reason, r.Started, played, DateTime.UtcNow);
+        for (int i = 0; i < played.Count; i++)
+        {
+            if (r.Told(i)) continue;                // has already gone home
+            Outcome o = result[i];
+            r.ClientOf(i).Send(Msg.Result, new { mode = r.Mode, won = o.Score == 1, draw = o.Score == 0.5, reason = r.Reason, left = played[i].Left, rated = r.Rated, friends = r.Friends, rating = o.After, change = o.Change, place = played[i].Place });
+        }
+        log.LogInformation("Battle {Match} {Mode} finished: winner {Winner}, {Reason}, {People} players, rated {Rated}", r.Id, r.Mode, b.Winner, r.Reason, played.Count, r.Rated);
     }
 
     async Task SettleSolo(SoloRoom r)
     {
-        int score = 0, vocation = (int)r.Player.Info.Class;
+        int score = 0, vocation = (int)r.Client.Info.Class;
+        Guid account = r.Client.Account;
         bool won = (r.Stars & 1) != 0;
-        if (r.Mode == "trial") score = await seasons.TrialDone(r.SeasonId, r.Player.Account, vocation, r.Trial, r.Stars, r.Encounter.Clock, r.Id);
-        else if (r.Mode == "defense") await seasons.DefenseDone(r.SeasonId, r.Player.Account, won, DateTime.UtcNow);
-        else await seasons.HuntDone(r.SeasonId, r.Player.Account, vocation, r.Week, r.Kills, r.LastKill, r.Id);
-        r.Player.Client.Send(Msg.Result, new { mode = r.Mode, won = won || r.Kills > 0, stars = r.Stars, score, kills = r.Kills, seconds = r.Encounter.Clock });
+        if (r.Mode == "trial") score = await seasons.TrialDone(r.SeasonId, account, vocation, r.Trial, r.Stars, r.Encounter.Clock, r.Id);
+        else if (r.Mode == "defense") await seasons.DefenseDone(r.SeasonId, account, won, DateTime.UtcNow);
+        else await seasons.HuntDone(r.SeasonId, account, vocation, r.Week, r.Kills, r.LastKill, r.Id);
+        r.Client.Send(Msg.Result, new { mode = r.Mode, won = won || r.Kills > 0, stars = r.Stars, score, kills = r.Kills, seconds = r.Encounter.Clock });
     }
-}
-
-public static class MatchBook
-{
-    // Stores one duel and moves both ratings in a single transaction. The match id is unique, so it can only count once.
-    public static Task<(int Before, int After, int Change)[]> Duel(Db db, int season, Guid match, string mode, Seat a, Seat b, double score, string reason, DateTime started, float damageA, float damageB) => db.Tx(async q =>
-    {
-        bool ranked = mode == "ranked";
-        await q.Exec("insert into matches(id, season_id, mode, rules, started_at, finished_at, reason) values ($1, $2, $3, $4, $5, now(), $6)", match, season, mode, (int)NetConfig.Version, started, reason);
-        var seats = new[] { a, b };
-        var before = new int[2];
-        if (ranked)
-        {
-            // Always lock in the same order, so two results never wait for each other.
-            foreach (Seat s in seats.OrderBy(s => s.Account)) await q.Exec("insert into pvp_ratings(season_id, account_id) values ($1, $2) on conflict do nothing", season, s.Account);
-            foreach (Seat s in seats.OrderBy(s => s.Account)) before[Array.IndexOf(seats, s)] = await q.Value("select rating from pvp_ratings where season_id = $1 and account_id = $2 for update", 1000, season, s.Account);
-        }
-        int change = ranked ? Scoring.Elo(before[0], before[1], score) : 0;
-        if (ranked)
-        {
-            // Two friends cannot push one of them up: from the fourth game against each other on a day, nothing changes.
-            long today = await q.Value("""
-                select count(*) from matches m join match_participants x on x.match_id = m.id and x.account_id = $1 join match_participants y on y.match_id = m.id and y.account_id = $2
-                where m.mode = 'ranked' and m.finished_at > now() - interval '1 day'
-                """, 0L, a.Account, b.Account);
-            if (today >= 3) change = 0;
-        }
-        var result = new (int, int, int)[2];
-        for (int i = 0; i < 2; i++)
-        {
-            double mine = i == 0 ? score : 1 - score;
-            int delta = i == 0 ? change : -change, after = Math.Max(0, before[i] + delta);
-            Loadout l = seats[i].Info.Loadout;
-            await q.Exec("insert into match_participants values ($1, $2, $3, $4, $5)", match, (short)i, seats[i].Account, (short)seats[i].Info.Class, $"{l.A},{l.B},{l.C},{l.Passive}");
-            await q.Exec("insert into match_results values ($1, $2, $3, $4, $5, $6)", match, (short)i, (float)mine, ranked ? before[i] : null, delta, (int)(i == 0 ? damageA : damageB));
-            if (ranked)
-            {
-                await q.Exec("""
-                    update pvp_ratings set rating = $3, peak = greatest(peak, $3), wins = wins + $4, losses = losses + $5, draws = draws + $6,
-                        streak = case when $4 = 1 then streak + 1 when $5 = 1 then 0 else streak end, best_streak = greatest(best_streak, streak + $4)
-                    where season_id = $1 and account_id = $2
-                    """, season, seats[i].Account, after, mine == 1 ? 1 : 0, mine == 0 ? 1 : 0, mine == 0.5 ? 1 : 0);
-                await q.Exec("insert into season_progress(season_id, account_id, pass_xp) values ($1, $2, $3) on conflict (season_id, account_id) do update set pass_xp = season_progress.pass_xp + excluded.pass_xp", season, seats[i].Account, Season.PassXp(mine == 1, false));
-                await Seasons.Recount(q, season, seats[i].Account, (int)seats[i].Info.Class);
-            }
-            result[i] = (before[i], after, after - before[i]);
-        }
-        return result;
-    });
-
-    public static Task<List<object>> History(Db db, Guid account) => db.All<object>("""
-        select m.id, m.mode, m.finished_at, m.reason, r.score, r.rating_change, coalesce(c.name, 'Unknown'), o.vocation
-        from match_participants p join matches m on m.id = p.match_id join match_results r on r.match_id = m.id and r.side = p.side
-        join match_participants o on o.match_id = m.id and o.side <> p.side left join characters c on c.account_id = o.account_id
-        where p.account_id = $1 order by m.finished_at desc limit 50
-        """, r => new { id = r.GetGuid(0), mode = r.GetString(1), at = r.GetDateTime(2), reason = r.GetString(3), score = r.GetFloat(4), change = r.GetInt32(5), foe = r.GetString(6), foeVocation = r.GetInt16(7) }, account);
 }
