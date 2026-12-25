@@ -338,8 +338,7 @@ namespace RuneTrap
             Cosmetic mine = Cosmetics.Get(Mine.Spells);
             fx.MyTint = mine != null && mine.Style > 0 ? Color.Lerp(Color.white, Look.Rgb(mine.Tint), 0.75f) : Color.white;
             fx.FoeTint = Color.white;
-            hud = new BattleHud(ui, duel, mode == Mode.Practice ? duel.Fighters[0].Class.Name : HeroName, PauseMenu, info);
-            if (hud.Match != null) { hud.Match.OpenBoard = OpenBoard; hud.Match.Leave = Leave; }
+            MakeHud();
             foreach (Fighter q in duel.Fighters) Show(q);
             arena.SetRing(duel.Radius);
             input.Reset();
@@ -353,6 +352,23 @@ namespace RuneTrap
             state = info != null || guest != null ? State.Fight : State.Countdown;
             hud.Banner(title, text, Ui.Gold, 3);
             lesson = mode == Mode.Mission && missionIndex == 0 && Profile.Stars[0] == 0 || mode == Mode.Practice ? 0 : Lessons.Length;
+            fx.Sync(duel);
+        }
+
+        void MakeHud()
+        {
+            if (hud != null) hud.Destroy();
+            hud = new BattleHud(ui, duel, mode == Mode.Practice ? duel.Fighters[0].Class.Name : HeroName, PauseMenu, info);
+            if (hud.Match != null) { hud.Match.OpenBoard = OpenBoard; if (!Hosting) hud.Match.Leave = Leave; }
+        }
+
+        // Back after a lost connection: the same fight, but in a new copy with its own score, clock and places.
+        void Return(Guest g)
+        {
+            guest = g;
+            duel = g.Duel;
+            if (g.Battle != null) { info = g.Battle; roster = g.Roster; bots = g.Bots; round = info.Round; }
+            MakeHud();
             fx.Sync(duel);
         }
 
@@ -487,7 +503,7 @@ namespace RuneTrap
             s.Poll();
             if (Server != s) return;
             if (s.NewFight) { s.NewFight = false; mode = Mode.Server; BeginGuest(s.Guest, s.Mission); }
-            else if (s.State == ServerMatch.Stage.Fight && s.Guest != guest && mode == Mode.Server && state != State.Pages) { guest = s.Guest; duel = guest.Duel; }      // came back: the same fight, a new copy
+            else if (s.State == ServerMatch.Stage.Fight && s.Guest != guest && mode == Mode.Server && state != State.Pages) Return(s.Guest);
             if (s.State == ServerMatch.Stage.Done && mode == Mode.Server && (state == State.Ending || InFight)) FinishServer(s);
             else if (s.State == ServerMatch.Stage.Failed) { string why = s.Error; bool here = Screens.Now == Page.Waiting || mode == Mode.Server && state != State.Pages; StopNet(); if (here) Lost(why); else Screens.Toast(why); }
         }
@@ -507,6 +523,9 @@ namespace RuneTrap
         void OnApplicationFocus(bool focus) { if (!focus && input != null) input.Reset(); }
         void OnDestroy() { StopNet(); if (Instance == this) Instance = null; }
 
+        // Friends fight on this phone.
+        bool Hosting { get { return mode == Mode.Battle && Networked; } }
+
         // Somebody else takes part, so nothing can be paused.
         bool Networked { get { return mode == Mode.Lan || mode == Mode.Server || mode == Mode.Battle && host != null && host.Seats.Count > 0; } }
 
@@ -515,8 +534,8 @@ namespace RuneTrap
             if (!InFight || Screens.HasPopup) return;
             input.Reset();
             Mission m = mission != null ? mission.Mission : Server != null ? Server.Mission : null;
-            bool counts = mode == Mode.Battle && !Networked && info.Mode.Ladder || mode == Mode.Server && info != null && !Out;
-            Screens.Pause(m != null ? m.Task : counts ? "Leaving now counts as a defeat." : note, mode == Mode.Hunt ? null : m, Networked, Leave);
+            bool counts = (mode == Mode.Battle && !Networked && info.Mode.Ladder || mode == Mode.Server && info != null) && !Out;
+            Screens.Pause(m != null ? m.Task : counts ? "Leaving now counts as a defeat." : Hosting ? "This is your room. If you leave, the battle ends for everybody." : note, mode == Mode.Hunt ? null : m, Networked, Leave);
         }
 
         void OpenBoard() { if (InFight && !Screens.HasPopup) { input.Reset(); Screens.ShowBoard(info, duel, bots, guest); } }
@@ -527,10 +546,10 @@ namespace RuneTrap
         void Leave()
         {
             if (mode == Mode.Server && Server != null) { Server.Surrender(); return; }        // the server answers with the result
+            if (mode == Mode.Battle && !Networked && Out) { state = State.Ending; clock = slow = 0; return; }       // fell for good: the place is certain, so this is the normal end
             if (mode == Mode.Battle && !Networked && info.Mode.Ladder)
             {
-                Reward r = Profile.FinishBattle(info.Mode, 0, info.Mode.Teams, info.Mode.Size, new Fighter(), 0, true);
-                Profile.Gold -= r.Gold;             // whoever walks away gets no pay
+                Reward r = Profile.LeaveBattle(info.Mode);
                 Save();
                 ToPages(Page.Arena);
                 Screens.Toast("Bot league: " + r.Change);

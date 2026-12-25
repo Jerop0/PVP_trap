@@ -3,7 +3,7 @@
 The server machine only runs ready images. GitHub Actions compiles and tests them.
 
 ## First time
-1. Copy the `deploy` folder and `server/relay.js` to the machine, keeping the folder structure.
+1. Copy the `deploy` folder to the machine (and `server/relay.js` if `docker-compose.yml` still starts it), keeping the folder structure.
 2. `cp .env.example .env`, set `DB_PASSWORD` (for example `openssl rand -hex 24`), `ADMIN_USER` and `ADMIN_PASSWORD`.
 3. If the image is private, run `docker login ghcr.io` with a token that may read packages.
 4. `./deploy.sh <commit sha of a green build>`
@@ -25,4 +25,5 @@ Database changes run when the api starts, in order, each in its own transaction.
   ```
 
 ## Going back
-`./deploy.sh <older sha>` starts an older image. Migrations only add things, so an older api normally works with a newer database. If not, restore the `before-...` backup.
+`./deploy.sh <older sha>` starts an older image. Most migrations only add things, so an older api normally works with a newer database.
+`002_battles.sql` is an exception: it renames columns for version 0.3. To go back to 0.2 after it, restore the `before-...` backup.

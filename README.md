@@ -1,6 +1,6 @@
 # Rune Trap
 
-A 3D fantasy action game for Android: four vocations, a 30-mission story, five bosses, boss hunts and 1v1 duels.
+A 3D fantasy gun game for Android: battles from 1v1 to 10v10, eleven rune guns, four vocations with skills, a 30-mission story and five bosses.
 "Rune Trap" is a working title. Check that a name is free before you publish.
 
 - **What works and what does not yet:** [PROJECT_STATUS.md](PROJECT_STATUS.md) and [TASKS.md](TASKS.md)
@@ -9,10 +9,16 @@ A 3D fantasy action game for Android: four vocations, a 30-mission story, five b
 
 ## Playing
 
+- **Battles:** 1v1 Duel, 3v3 Rune Control, 5v5 Team Battle, 10v10 Bell War, Showdown (8 alone) and Boss Raid (4 together).
+  Play them against bots at any time, with friends on the same Wi-Fi, or online (needs the server). Everybody fights with level 10 and no gear; every gun and skill is open.
+- **Rune trap:** a hit marks one side of an enemy. A second hit from another side, by you or a teammate, snaps the trap: extra damage and the enemy cannot move.
 - **World:** 30 missions in five lands, with twelve kinds of goals and three stars each. Beating a boss saves its land.
-- **Arena:** ranked and casual duels (need the server), duels on the same Wi-Fi, boss hunt and training. Duels are always at level 10 without gear.
-- **Hero:** six skills and an ultimate, of which you carry three plus the ultimate; one passive, talents, seven equipment slots, looks.
-- **Season:** 28 days, twelve trials, a shared invasion meter and a reward track (need the server).
+- **Hero:** two guns, three of six skills plus the ultimate, one passive, talents, seven equipment slots, looks. Guns are bought with gold and forged with iron; both count in missions only.
+- **Season:** 28 days, twelve trials, a shared invasion meter, one ranking per battle mode and a reward track (need the server).
+
+Two ratings that never mix: the **bot league** on the phone, clearly named so, and the **online rating** of the server, which only counts battles between real players.
+
+Controls: left thumb walks. Drag the right stick to aim and fire, or just hold it and the gun aims by itself. Longwatch and Cinderlob fire when you let go. Tap the gun picture to swap, the arrow to reload.
 
 A hero keeps its vocation for good. The rule is checked by the game, the server and the database.
 Paid items are looks only. All strength is earned by playing.
@@ -21,22 +27,25 @@ Paid items are looks only. All strength is earned by playing.
 
 | What | File |
 |---|---|
+| Guns | `Assets/Scripts/Core/Guns.cs` |
+| Battle modes, team sizes, goals | `Assets/Scripts/Core/Battle.cs` |
+| Team maps (drawn with letters) | `Assets/Scripts/Core/Maps.cs` |
 | Classes, spells, talents | `Assets/Scripts/Core/ClassData.cs` |
 | Monsters and boss patterns | `Assets/Scripts/Core/Monsters.cs` |
 | Missions, goals, rewards | `Assets/Scripts/Core/Missions.cs` |
-| Battlefields | `Assets/Scripts/Core/Arenas.cs` |
+| Round battlefields | `Assets/Scripts/Core/Arenas.cs` |
 | Equipment, looks, prices | `Assets/Scripts/Core/Items.cs` |
 | Season, trials, ranking formulas, pass | `Assets/Scripts/Core/Season.cs` |
 | Story | `Assets/Scripts/Core/Story.cs` |
 
 `Assets/Scripts/Core` does not use Unity. The phone, the tests and the server all compile the same files, so a change counts everywhere.
-Raise `NetConfig.Version` in `Net.cs` when you change rules, so old and new apps do not meet in a duel.
+Raise `NetConfig.Version` in `Net.cs` when you change rules, so old and new apps do not meet in a battle.
 
 ## How it is built
 
 - `Assets/Scripts/Game`: what you see and touch. Scenery, effects, icons and sounds are made by code.
 - `server/Api`: the online server (ASP.NET Core, PostgreSQL), with a dashboard at `/admin`.
-- `server/relay.js`: an optional small relay for casual pairing. Ranked duels never use it.
+- `server/relay.js`: a small relay from the first version. The game no longer uses it.
 - `.github/workflows/backend.yml`: tests the rules and the server, checks the migrations, builds the server image.
 - `.github/workflows/build.yml`: builds the app, then opens every screen in the real game and takes screenshots.
 
@@ -48,7 +57,7 @@ Raise `NetConfig.Version` in `Net.cs` when you change rules, so old and new apps
 4. Open the project, wait for the import, open `Assets/Main` and press **Play**.
 5. For a phone build, use the menu **Rune Trap > Build Android APK**. Switch the platform to Android first in **File > Build Profiles**.
 
-Keys in the editor: WASD to walk, 1 2 3 for spells, 4 for the ultimate, space to dodge. Hold a key and move the mouse to aim.
+Keys on a computer: WASD to walk, mouse to aim, left button to fire, R to reload, Q or the wheel to swap, 1 2 3 for spells, 4 for the ultimate, space to dodge.
 
 ## Option B: build on GitHub
 
@@ -80,15 +89,15 @@ Never put the licence file, passwords or a keystore in the repository itself. Us
 4. In **Actions > Build Android > Run workflow**, choose **aab**. Upload that file in Play Console.
 5. You also need an app icon, screenshots and a privacy policy page. With the server switched on, the app stores a random account number, hero name, progress and results. It has no ads.
 
-## Duels on the same Wi-Fi
+## Playing on the same Wi-Fi
 
-One player opens **Arena > Same Wi-Fi > Open a room** and reads the number out loud. The other types it.
-Both phones need the same app version. Some public or guest Wi-Fi networks block phones from seeing each other.
-One of the two phones runs the fight, so this mode is for fun only and never changes a rating.
+One player opens **Battles > With friends > Same Wi-Fi > Open a room** and reads the number out loud. The others type it.
+Up to 20 phones fit into one room, bots take the empty places. All phones need the same app version. Some public or guest Wi-Fi networks block phones from seeing each other.
+The phone that opened the room runs the battle, so this is for fun only and never changes a rating.
 
 ## Changing the art
 
 Models are in `Assets/Resources/Models`. Each class loads `<ClassName>.fbx` and `<ClassName>_tex.png`. Monsters use the `Skeleton_` files.
-If a model is missing, the game shows a simple capsule, so it still runs. Props and scenery are in `Assets/Scripts/Game/MeshBuilder.cs`, icons and textures in `Art.cs`.
+If a model is missing, the game shows a simple capsule, so it still runs. Props and scenery are in `Assets/Scripts/Game/MeshBuilder.cs`, guns in `GunArt.cs`, team maps in `MapView.cs`, icons and textures in `Art.cs`.
 
 Credits are in `CREDITS.md`.

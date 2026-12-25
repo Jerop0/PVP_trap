@@ -330,27 +330,37 @@ namespace RuneTrap.Core
                 if (mode.Rule == Rule.Rounds) Stats[(int)Stat.Duels]++;
                 if (mode.Rule == Rule.Raid) { Stats[(int)Stat.Bosses]++; r.Dust += 2; r.Iron += 3; }
             }
-            if (league && mode.Ladder)
-            {
-                LeagueGames[mode.Id]++;
-                if (won) LeagueWins[mode.Id]++;
-                int change;
-                if (mode.Rule == Rule.Showdown) change = Places[Math.Max(1, Math.Min(Places.Length, place)) - 1];
-                else
-                {
-                    // Bots are always as strong as the rating says, so winning half of the battles keeps it where it is. In a big team the own part counts too.
-                    change = Scoring.Elo(1000, 1000, score);
-                    if (mode.Size >= 3) change += 4 - 8 * Math.Min(mode.Size - 1, Math.Max(0, rank)) / (mode.Size - 1);
-                }
-                int before = League[mode.Id];
-                League[mode.Id] = Math.Max(0, before + change);
-                r.Rating = League[mode.Id];
-                r.Change = r.Rating - before;
-            }
+            if (league && mode.Ladder) Rate(mode, score, place, rank, r);
             Pay(r);
             return r;
         }
+
+        // Walking away from a battle against bots: rated like the worst defeat, and no pay.
+        public Reward LeaveBattle(ModeDef mode)
+        {
+            var r = new Reward { Rating = League[mode.Id] };
+            if (mode.Ladder) Rate(mode, 0, Places.Length, mode.Size, r);
+            return r;
+        }
+
         static readonly int[] Places = { 30, 20, 11, 4, -4, -10, -16, -20 };
+        void Rate(ModeDef mode, double score, int place, int rank, Reward r)
+        {
+            LeagueGames[mode.Id]++;
+            if (score > 0.9) LeagueWins[mode.Id]++;
+            int change;
+            if (mode.Rule == Rule.Showdown) change = Places[Math.Max(1, Math.Min(Places.Length, place)) - 1];
+            else
+            {
+                // Bots are always as strong as the rating says, so winning half of the battles keeps it where it is. In a big team the own part counts too.
+                change = Scoring.Elo(1000, 1000, score);
+                if (mode.Size >= 3) change += 4 - 8 * Math.Min(mode.Size - 1, Math.Max(0, rank)) / (mode.Size - 1);
+            }
+            int before = League[mode.Id];
+            League[mode.Id] = Math.Max(0, before + change);
+            r.Rating = League[mode.Id];
+            r.Change = r.Rating - before;
+        }
 
         // ---------------- skills ----------------
 

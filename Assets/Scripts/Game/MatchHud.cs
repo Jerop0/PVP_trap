@@ -25,7 +25,8 @@ namespace RuneTrap
         readonly bool two;
         float nextLook;
         string lastKiller = "";
-        public Action OpenBoard = delegate { }, Leave = delegate { };
+        public Action OpenBoard = delegate { };
+        public Action Leave;                        // null: this phone runs the battle for friends, so it has to stay
         readonly Button leave;
         int place;
 
@@ -70,7 +71,7 @@ namespace RuneTrap
             back = Ui.At(Ui.Title(root, "", 50, Ui.Text, TextAnchor.MiddleCenter), 0.5f, 0.5f, 0, -46, 700, 70);
             killer = Ui.At(Ui.Label(root, "", 24, Ui.Dim, TextAnchor.MiddleCenter, true), 0.5f, 0.5f, 0, 8, 700, 34);
             Ui.Shade(killer, 0.9f);
-            leave = Ui.At(ui.Button(root, "Leave", Ui.Style.Normal, () => Leave(), null, 22), 0.5f, 0.5f, 0, 66, 240, 60);
+            leave = Ui.At(ui.Button(root, "Leave", Ui.Style.Normal, () => { if (Leave != null) Leave(); }, null, 22), 0.5f, 0.5f, 0, 66, 240, 60);
             leave.gameObject.SetActive(false);
             for (int i = 0; i < 5; i++)
             {
@@ -156,7 +157,8 @@ namespace RuneTrap
             bool over = down && info.BackIn <= 0 && (m.Rule == Rule.Showdown || m.Rule == Rule.Raid && info.Lives <= 0);
             if (!down) place = 0; else if (place == 0) place = info.Left + 1;
             back.text = !down ? "" : info.BackIn > 0 ? Words.T("Back in") + " " + Mathf.CeilToInt(info.BackIn) : m.Rule == Rule.Showdown ? Words.T("Place") + " " + place : over ? Words.T("You are out") : "";
-            if (leave.gameObject.activeSelf != over) leave.gameObject.SetActive(over);
+            bool may = over && Leave != null;
+            if (leave.gameObject.activeSelf != may) leave.gameObject.SetActive(may);
             killer.text = down && lastKiller != "" ? Words.T("Defeated by") + " " + lastKiller : "";
             foreach (Line l in lines) { l.Age += Time.deltaTime; bool on = l.Age < 6; if (l.Root.gameObject.activeSelf != on) l.Root.gameObject.SetActive(on); }
 
