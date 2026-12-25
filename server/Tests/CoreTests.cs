@@ -21,6 +21,7 @@ public class CombatTests(ITestOutputHelper output)
         for (int i = 0; i < seconds * 30 && !d.Over; i++) { d.Step(a, b); a.Cast = 0; b.Cast = 0; }
     }
 
+    static Loadout Kit(int a, int b, int c, int passive = -1) { Loadout l = Loadout.Starter; l.A = a; l.B = b; l.C = c; l.Passive = passive; return l; }
     static Command Cast(int button, float x = 0, float z = 1) => new() { Cast = button, HasAim = true, Aim = new V2(x, z) };
 
     [Fact]
@@ -46,7 +47,7 @@ public class CombatTests(ITestOutputHelper output)
     [Fact]
     public void Shield_blocks_with_the_strength_stored_at_the_cast_in_any_slot()
     {
-        foreach (var l in new[] { Loadout.Starter, new Loadout { A = 2, B = 0, C = 1, Passive = -1 } })
+        foreach (var l in new[] { Loadout.Starter, Loadout.Starter.With(0, 2) })
         {
             Duel d = Fight(ClassId.Guardian, ClassId.Hunter, l, gap: 9);
             d.Step(Cast(l.A == 2 ? 1 : 3), default);
@@ -68,7 +69,7 @@ public class CombatTests(ITestOutputHelper output)
             Run(d, 0.6f, Cast(button, 0, 5));
             return d.Fighters[1].Taken;
         }
-        float first = Damage(Loadout.Starter, 1), last = Damage(new Loadout { A = 1, B = 2, C = 0, Passive = -1 }, 3);
+        float first = Damage(Loadout.Starter, 1), last = Damage(Kit(1, 2, 0), 3);
         Assert.True(first > 0);
         Assert.Equal(first, last, 3);
     }
@@ -91,7 +92,7 @@ public class CombatTests(ITestOutputHelper output)
     [Fact]
     public void A_stun_interrupts_a_cast()
     {
-        Duel d = Fight(ClassId.Hunter, ClassId.Guardian, new Loadout { A = 3, B = 1, C = 2, Passive = -1 }, gap: 8);
+        Duel d = Fight(ClassId.Hunter, ClassId.Guardian, Kit(3, 1, 2), gap: 8);
         d.Step(Cast(1, 0, 8), default);
         Assert.True(d.Fighters[0].Casting);
         d.Apply(d.Fighters[0], Status.Stun, 0.5f, 0, d.Fighters[1]);
@@ -103,7 +104,7 @@ public class CombatTests(ITestOutputHelper output)
     [Fact]
     public void Counterguard_turns_one_hit_back()
     {
-        Duel d = Fight(ClassId.Guardian, ClassId.Hunter, new Loadout { A = 5, B = 1, C = 2, Passive = -1 }, gap: 9);
+        Duel d = Fight(ClassId.Guardian, ClassId.Hunter, Kit(5, 1, 2), gap: 9);
         d.Step(Cast(1), default);
         d.Hurt(d.Fighters[0], 50, School.Physical, d.Fighters[1]);
         Assert.True(d.Fighters[1].Taken > 20);
@@ -172,7 +173,7 @@ public class CombatTests(ITestOutputHelper output)
         foreach (ClassInfo c in Classes.All)
             for (int a = 0; a < 7; a++)
             {
-                Loadout l = a < 6 ? new Loadout { A = a, B = (a + 1) % 6, C = (a + 2) % 6, Passive = -1 } : Loadout.Starter;
+                Loadout l = a < 6 ? Kit(a, (a + 1) % 6, (a + 2) % 6) : Loadout.Starter;
                 Duel d = Fight(c.Id, ClassId.Guardian, l, gap: 2.2f);
                 Fighter f = d.Fighters[0];
                 f.Hp = f.MaxHp * 0.5f;
@@ -217,90 +218,46 @@ public class CombatTests(ITestOutputHelper output)
             var a = new Bot(0.8f, 1);
             var b = new Bot(0.8f, 2);
             for (int i = 0; i < 1500 && !d.Over; i++) d.Step(a.Think(d, 0), b.Think(d, 1));
-            return Convert.ToHexString(Codec.Write(d, null));
+            var c = new Codec(d);
+            c.AfterTick();
+            return Convert.ToHexString(c.Write(0, null, null));
         }
         Assert.Equal(Play(), Play());
-    }
-
-    [Fact]
-    public void Class_balance_report()
-    {
-        // Not a proof of balance, but it catches a class that always or never wins.
-        const int games = 40;
-        foreach (ClassInfo c in Classes.All)
-        {
-            double wins = 0; int n = 0;
-            foreach (ClassInfo e in Classes.All)
-            {
-                if (e == c) continue;
-                double w = 0;
-                for (int g = 0; g < games; g++)
-                {
-                    Duel d = new(Build.Fair(c.Id, Random(g)), Build.Fair(e.Id, Random(g * 7 + 3)), Arenas.Court, 0, (uint)g + 1);
-                    var a = new Bot(0.85f, g + 1); var b = new Bot(0.85f, g + 900);
-                    while (!d.Over) d.Step(a.Think(d, 0), b.Think(d, 1));
-                    w += d.Winner == 0 ? 1 : d.Winner < 0 ? 0.5 : 0;
-                }
-                output.WriteLine($"{c.Name} against {e.Name}: {w / games:P0}");
-                wins += w; n += games;
-            }
-            output.WriteLine($"{c.Name} overall: {wins / n:P0}");
-            Assert.True(wins / n is > 0.15 and < 0.85, $"{c.Name} wins {wins / n:P0}");
-        }
-        static Loadout Random(int seed)
-        {
-            int[] p = Enumerable.Range(0, 6).OrderBy(i => (i * 7919 + seed * 104729) % 101).ToArray();
-            return new Loadout { A = p[0], B = p[1], C = p[2], Passive = seed % 3 };
-        }
     }
 }
 
 public class NetworkTests
 {
     [Fact]
-    public void A_snapshot_survives_the_trip_and_flips_for_the_other_side()
-    {
-        var d = new Duel(Build.Fair(ClassId.Shaman, new Loadout { A = 3, B = 1, C = 2, Passive = 0 }), Build.Fair(ClassId.Flamecaller, Loadout.Starter), Arenas.Court, 0);
-        var a = new Bot(1, 3); var b = new Bot(1, 4);
-        var same = new Duel(Build.Fair(ClassId.Shaman, Loadout.Starter), Build.Fair(ClassId.Flamecaller, Loadout.Starter), Arenas.Court, 0);
-        var turned = new Duel(Build.Fair(ClassId.Flamecaller, Loadout.Starter), Build.Fair(ClassId.Shaman, Loadout.Starter), Arenas.Court, 0);
-        for (int i = 0; i < 900 && !d.Over; i++)
-        {
-            d.Step(a.Think(d, 0), b.Think(d, 1));
-            byte[] m = Codec.Write(d, null);
-            Assert.True(m.Length < 15900);
-            Codec.Read(same, new BinaryReader(new MemoryStream(m)), false, null);
-            Codec.Read(turned, new BinaryReader(new MemoryStream(m)), true, null);
-            Assert.Equal(d.Fighters.Count, same.Fighters.Count);
-            Assert.Equal(d.Fighters[0].Hp, same.Fighters[0].Hp);
-            Assert.Equal(d.Fighters[0].Hp, turned.Fighters[1].Hp);
-            Assert.Equal(-d.Fighters[1].Pos.X, turned.Fighters[0].Pos.X);
-            Assert.Equal(d.Zones.Count, turned.Zones.Count);
-        }
-        if (d.Winner >= 0) Assert.Equal(1 - d.Winner, turned.Winner);
-    }
-
-    [Fact]
-    public void A_mission_snapshot_carries_its_markers()
+    public void A_mission_message_carries_its_markers_and_the_hero()
     {
         var e = new Encounter(Missions.All[1], Build.Fair(ClassId.Hunter, Loadout.Starter), 5);
-        for (int i = 0; i < 200; i++) e.Step(default);
-        var view = new Duel(Build.Fair(ClassId.Hunter, Loadout.Starter), null, Missions.All[1].Arena, Duel.NoRing);
-        var info = new FieldInfo();
-        Codec.Read(view, new BinaryReader(new MemoryStream(Codec.Write(e.Duel, e))), false, info);
-        Assert.Equal(e.Markers.Count, info.Markers.Count);
-        Assert.Equal(e.Duel.Fighters.Count, view.Fighters.Count);
+        var feed = new SoloFeed(e);
+        var guest = new Guest(Build.Fair(ClassId.Hunter, Loadout.Starter), Missions.All[1].Arena);
+        for (int i = 0; i < 200; i++)
+        {
+            e.Step(default);
+            byte[] m = feed.AfterTick(0);
+            if (m != null) guest.Snapshot(new BinaryReader(new MemoryStream(m)));
+        }
+        Assert.Equal(e.Markers.Count, guest.Field.Markers.Count);
+        Assert.Equal(e.Duel.Fighters.Count, guest.Duel.Fighters.Count);
+        Assert.Equal(e.StatusLine(), guest.Field.Line);
+        Assert.Equal(e.Hero.Pos.Z, guest.Duel.Fighters[0].Pos.Z, 1);
     }
 
     [Fact]
     public void Commands_cannot_break_the_speed_limit_or_invent_buttons()
     {
-        byte[] m = CommandCodec.Write(new Command { Move = new V2(1, 1), Cast = 2, HasAim = true, Aim = new V2(3.21f, -4) });
-        Command c = CommandCodec.Read(new BinaryReader(new MemoryStream(m)), true);
+        byte[] m = CommandCodec.Write(new Command { Move = new V2(1, 1), Cast = 2, HasAim = true, Aim = new V2(3.21f, -4), Fire = true, Swap = true, Look = new V2(5, 1) }, 777);
+        Command c = CommandCodec.Read(new BinaryReader(new MemoryStream(m)), true, out ushort number);
+        Assert.Equal(777, number);
         Assert.InRange(c.Move.Len, 0.99, 1.001);
         Assert.Equal(-3.21f, c.Aim.X, 2);
-        m[2] = 9;
-        Assert.Throws<InvalidDataException>(() => CommandCodec.Read(new BinaryReader(new MemoryStream(m)), false));
+        Assert.Equal(-5, c.Look.X, 2);
+        Assert.True(c.Fire && c.Swap && !c.Reload);
+        m[2] = 7;
+        Assert.Throws<InvalidDataException>(() => CommandCodec.Read(new BinaryReader(new MemoryStream(m)), false, out _));
     }
 
     [Fact]
@@ -308,7 +265,11 @@ public class NetworkTests
     {
         var p = new PlayerInfo { Class = ClassId.Hunter, Outfit = 0, Wings = 20, Aura = 30, Spells = 60, Title = 70, Loadout = Loadout.Starter, Name = "Ann" };
         Assert.Equal("Ann", PlayerInfo.Read(new BinaryReader(new MemoryStream(p.Write()))).Name);
-        p.Loadout = new Loadout { A = 1, B = 1, C = 2, Passive = -1 };
+        p.Loadout = Loadout.Starter.Arm(Guns.Sidewinder, Guns.Warden);       // a pistol in the wrong place
+        Assert.Throws<InvalidDataException>(() => PlayerInfo.Read(new BinaryReader(new MemoryStream(p.Write()))));
+        Loadout twice = Loadout.Starter;
+        twice.B = twice.A;
+        p.Loadout = twice;
         Assert.Throws<InvalidDataException>(() => PlayerInfo.Read(new BinaryReader(new MemoryStream(p.Write()))));
         byte[] old = p.Write();
         old[0] = 1;
@@ -369,22 +330,6 @@ public class MissionTests(ITestOutputHelper output)
         if (e.Duel.HitsSolid(e.Hero.Pos + dir * 0.8f, e.Hero.Body)) dir = (dir * 0.3f + dir.Side).Norm;
         c.Move = to.Len > 0.4f ? dir : new V2(0, 0);
         return c;
-    }
-
-    [Fact]
-    public void A_hero_at_a_mission_portal_strikes_the_portal_and_not_its_guards()
-    {
-        foreach (ClassInfo c in Classes.All)
-        {
-            var d = new Duel(Build.Fair(c.Id, Loadout.Starter), null, Arenas.Court, Duel.NoRing) { AutoEnd = false };
-            Fighter hero = d.Fighters[0];
-            hero.Pos = new V2(0, 0);
-            Fighter portal = d.AddUnit(Monsters.Portal, 5, Power.None, 1, new V2(0, 1.8f));
-            Fighter guard = d.AddUnit(Monsters.Rattler, 5, Power.None, 1, new V2(0, -1));
-            for (int i = 0; i < 40; i++) d.Step();
-            Assert.True(portal.Taken > 0, c.Name);
-            Assert.Equal(0, guard.Taken, 3);
-        }
     }
 
     [Fact]

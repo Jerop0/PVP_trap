@@ -27,7 +27,8 @@ namespace RuneTrap.Core
         SpiritTotem, StormThread, SpiritLink, AncestralStorm,
         Dodge,
         Shockwave, RockFall, Teleport, FireTornado, BurnGround, FireBarrier, FlameSectors, IceSpikes, IceBurst,
-        Summon, PoisonPool, HealingRoots, ToxicBurst, Portal, BreakFloor, Ambush, MendAlly, VoidLance, IceClones
+        Summon, PoisonPool, HealingRoots, ToxicBurst, Portal, BreakFloor, Ambush, MendAlly, VoidLance, IceClones,
+        Grenade, RuneSnap
     }
 
     public class Ability
@@ -90,7 +91,9 @@ namespace RuneTrap.Core
     public struct Loadout
     {
         public int A, B, C, Passive;       // Passive -1 = none
-        public static Loadout Starter { get { return new Loadout { A = 0, B = 1, C = 2, Passive = -1 }; } }
+        public int Gun, Side;              // numbers from Guns.All
+        public static Loadout Starter { get { return new Loadout { A = 0, B = 1, C = 2, Passive = -1, Gun = Guns.Warden, Side = Guns.Sidewinder }; } }
+        public Loadout Arm(int gun, int side) { Loadout l = this; l.Gun = gun; l.Side = side; return l; }
 
         public int Slot(int i) { return i == 0 ? A : i == 1 ? B : C; }
         public Loadout With(int slot, int ability)
@@ -111,7 +114,7 @@ namespace RuneTrap.Core
                 int a = Slot(i);
                 if (a < 0 || a >= c.Abilities.Length || c.Abilities[a].Unlock > level) return false;
             }
-            if (A == B || B == C || A == C) return false;
+            if (A == B || B == C || A == C || !Guns.Legal(Gun, Side)) return false;
             return Passive == -1 || (Passive >= 0 && Passive < c.Passives.Length && level >= Classes.PassiveLevel);
         }
     }
@@ -130,13 +133,13 @@ namespace RuneTrap.Core
                 Id = ClassId.Guardian, Name = "Guardian", Role = "Tank and melee fighter", Difficulty = "Easy",
                 Strengths = new[] { "Survives long fights", "Stuns and interrupts" }, Weaknesses = new[] { "Must get close", "Kited by archers" },
                 Rating = new[] { 3, 5, 2, 4, 1 },
-                Hp = 220, HpPerLevel = 15, Mana = 50, ManaPerLevel = 2, ManaRegen = 6,
+                Hp = 190, HpPerLevel = 12, Mana = 50, ManaPerLevel = 2, ManaRegen = 6,
                 Speed = 4.4f, AttackDamage = 10, AttackRange = 1.9f, AttackDelay = 0.9f, BotRange = 1.3f,
                 Abilities = new[]
                 {
                     new Ability("Charge", Effect.Charge, 15, 8.5f, 8.5f, 7.5f) { Speed = 17, StatusTime = 0.6f, Status = Status.Stun, Text = "Rush forward. The first enemy hit is hurt and stunned." },
                     new Ability("Whirl", Effect.Whirl, 15, 4f, 18, 2.6f) { Aim = AimKind.Self, Radius = 2.6f, Text = "Spin your weapon and hit everybody close to you." },
-                    new Ability("Shield Up", Effect.ShieldUp, 15, 6f, 0.55f, 0) { Aim = AimKind.Self, Time = 2.5f, Text = "Block 55% of all damage for 2.5 seconds." },
+                    new Ability("Shield Up", Effect.ShieldUp, 15, 6f, 0.55f, 0) { Aim = AimKind.Self, Time = 2.5f, Text = "Block 55% of all damage from the front and the sides for 2.5 seconds." },
                     new Ability("Shield Bash", Effect.ShieldBash, 14, 7f, 13, 2.4f) { Unlock = 3, Windup = 0.1f, Status = Status.Silence, StatusTime = 1.2f, Text = "Hit in front of you. Interrupts a cast and silences." },
                     new Ability("Iron Hook", Effect.IronHook, 16, 10f, 9, 7.5f) { Unlock = 5, Windup = 0.15f, Speed = 15, Radius = 0.3f, Text = "Throw a hook and pull the enemy to you. Pulls you to heavy enemies." },
                     new Ability("Counterguard", Effect.Counterguard, 12, 9f, 0.6f, 0) { Unlock = 7, Aim = AimKind.Self, Time = 0.9f, Text = "For 0.9 seconds the next hit is turned back on the attacker." },
@@ -155,7 +158,7 @@ namespace RuneTrap.Core
                 Abilities = new[]
                 {
                     new Ability("Triple Shot", Effect.TripleShot, 18, 5.7f, 10.5f, 9f) { Speed = 14, Count = 3, Text = "Three arrows in a fan. Close up, all three can hit." },
-                    new Ability("Roll", Effect.Roll, 12, 4.3f, 0, 3.2f) { Speed = 13, Text = "Tumble away. Your next arrow hits 35% harder." },
+                    new Ability("Roll", Effect.Roll, 12, 4.3f, 0, 3.2f) { Speed = 13, Text = "Tumble away and reload your gun at once. Shots hit 20% harder for a moment." },
                     new Ability("Snare", Effect.Snare, 18, 8f, 14.5f, 0) { Aim = AimKind.Self, Radius = 0.9f, Time = 12, Status = Status.Root, StatusTime = 1.3f, Text = "Leave a trap. It hurts and holds the first enemy crossing it." },
                     new Ability("Piercing Arrow", Effect.PiercingArrow, 20, 7.5f, 25, 11f) { Unlock = 3, Windup = 0.45f, Speed = 19, Radius = 0.3f, Text = "A slow draw, then an arrow through every enemy in line. Half ignores shields." },
                     new Ability("Hunter's Mark", Effect.HuntersMark, 12, 11f, 0.2f, 10f) { Unlock = 5, Aim = AimKind.Point, Time = 6, Status = Status.Marked, StatusTime = 6, StatusPower = 0.2f, Text = "The marked enemy takes 20% more damage for 6 seconds." },
@@ -170,7 +173,7 @@ namespace RuneTrap.Core
                 Id = ClassId.Flamecaller, Name = "Flamecaller", Role = "Magic damage over an area", Difficulty = "Hard",
                 Strengths = new[] { "Highest damage", "Controls the ground" }, Weaknesses = new[] { "Fragile", "Big spells can be dodged" },
                 Rating = new[] { 5, 1, 3, 3, 1 },
-                Hp = 135, HpPerLevel = 8.5f, Mana = 120, ManaPerLevel = 9, ManaRegen = 10,
+                Hp = 154, HpPerLevel = 9.6f, Mana = 120, ManaPerLevel = 9, ManaRegen = 10,
                 Speed = 4.7f, AttackDamage = 6.4f, AttackRange = 6.5f, AttackDelay = 1.0f, AttackIsShot = true, AttackSchool = School.Fire, BotRange = 5.8f,
                 Abilities = new[]
                 {
@@ -190,7 +193,7 @@ namespace RuneTrap.Core
                 Id = ClassId.Shaman, Name = "Shaman", Role = "Healing and elemental control", Difficulty = "Normal",
                 Strengths = new[] { "Heals itself", "Slows and pushes" }, Weaknesses = new[] { "Low burst damage", "Needs time" },
                 Rating = new[] { 2, 3, 3, 4, 5 },
-                Hp = 123, HpPerLevel = 7.5f, Mana = 115, ManaPerLevel = 8, ManaRegen = 7,
+                Hp = 144, HpPerLevel = 9f, Mana = 115, ManaPerLevel = 8, ManaRegen = 7,
                 Speed = 4.7f, AttackDamage = 5.5f, AttackRange = 6.2f, AttackDelay = 1.0f, AttackIsShot = true, AttackSchool = School.Nature, BotRange = 5.2f,
                 Abilities = new[]
                 {

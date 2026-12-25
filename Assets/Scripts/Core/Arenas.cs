@@ -19,13 +19,148 @@ namespace RuneTrap.Core
         public Status Status;
     }
 
+    // Wall stops everything. Low cover and water stop feet, but shots fly over them.
+    public enum BlockKind : byte { Wall, Low, Water }
+
+    public struct Block      // a box: centre and half sizes
+    {
+        public float X, Z, W, H;
+        public BlockKind Kind;
+        public Block(float x, float z, float w, float h, BlockKind kind) { X = x; Z = z; W = w; H = h; Kind = kind; }
+    }
+
     public class ArenaDef
     {
         public string Name;
         public Region Region;
-        public float Radius = 11;
-        public Solid[] Solids;
+        public float Radius = 11;           // round arenas. Team maps: far enough to contain every corner
+        public float HalfX, HalfZ;          // team maps are boxes; 0 = round
+        public Solid[] Solids = { };
         public Patch[] Patches = { };
+        public Block[] Blocks = { };
+        public V2[] Bushes = { };           // centres of cells with tall grass
+        public V2[][] Spawns = { };         // one list per team
+        public V2[] Posts = { }, Packs = { };       // places to hold, places with health
+        public bool Boxed { get { return HalfX > 0; } }
+        Grid grid;
+        public Grid Map { get { return grid ?? (grid = new Grid(this)); } }
+
+        public V2 Inside(V2 p, float margin)
+        {
+            if (Boxed) return new V2(Math.Max(margin - HalfX, Math.Min(HalfX - margin, p.X)), Math.Max(margin - HalfZ, Math.Min(HalfZ - margin, p.Z)));
+            float max = Radius - margin;
+            return p.Len > max ? p.Norm * max : p;
+        }
+        public bool Contains(V2 p) { return Boxed ? Math.Abs(p.X) <= HalfX && Math.Abs(p.Z) <= HalfZ : p.Len <= Radius; }
+    }
+
+    // Quick answers about walls. Every cell knows which walls are near it, so a big map costs no more than a small one.
+    public class Grid
+    {
+        public const float Cell = 1.5f;
+        const float Reach = 1.1f;                   // the widest body plus a little
+        readonly ArenaDef arena;
+        readonly int w, h;
+        readonly float x0, z0;
+        readonly int[] first, items;                // items of cell i: first[i] .. first[i + 1]. >= 0 a solid, below zero a block
+        readonly bool[] bush;
+
+        public Grid(ArenaDef a)
+        {
+            arena = a;
+            float hx = a.Boxed ? a.HalfX : a.Radius, hz = a.Boxed ? a.HalfZ : a.Radius;
+            x0 = -hx - Cell; z0 = -hz - Cell;
+            w = (int)Math.Ceiling(hx * 2 / Cell) + 2; h = (int)Math.Ceiling(hz * 2 / Cell) + 2;
+            first = new int[w * h + 1];
+            bush = new bool[w * h];
+            var all = new List<int>();
+            for (int i = 0; i < w * h; i++)
+            {
+                first[i] = all.Count;
+                float cx = x0 + (i % w + 0.5f) * Cell, cz = z0 + (i / w + 0.5f) * Cell, reach = Cell / 2 + Reach;
+                for (int k = 0; k < a.Solids.Length; k++) if (Math.Abs(a.Solids[k].X - cx) < a.Solids[k].R + reach && Math.Abs(a.Solids[k].Z - cz) < a.Solids[k].R + reach) all.Add(k);
+                for (int k = 0; k < a.Blocks.Length; k++) if (Math.Abs(a.Blocks[k].X - cx) < a.Blocks[k].W + reach && Math.Abs(a.Blocks[k].Z - cz) < a.Blocks[k].H + reach) all.Add(~k);
+            }
+            first[w * h] = all.Count;
+            items = all.ToArray();
+            foreach (V2 b in a.Bushes) { int c = At(b); if (c >= 0) bush[c] = true; }
+        }
+
+        int At(V2 p)
+        {
+            int x = (int)Math.Floor((p.X - x0) / Cell), z = (int)Math.Floor((p.Z - z0) / Cell);
+            return x < 0 || z < 0 || x >= w || z >= h ? -1 : z * w + x;
+        }
+
+        public bool Bush(V2 p) { int c = At(p); return c >= 0 && bush[c]; }
+
+        static float Gap(Block b, V2 p, float r, out V2 near)
+        {
+            near = new V2(Math.Max(b.X - b.W, Math.Min(b.X + b.W, p.X)), Math.Max(b.Z - b.H, Math.Min(b.Z + b.H, p.Z)));
+            return (p - near).Len - r;
+        }
+
+        // feet = also low cover and water
+        public bool Hits(V2 p, float r, bool feet)
+        {
+            int c = At(p);
+            if (c < 0) return false;
+            for (int i = first[c]; i < first[c + 1]; i++)
+            {
+                int n = items[i];
+                if (n >= 0) { Solid s = arena.Solids[n]; float dx = p.X - s.X, dz = p.Z - s.Z, need = s.R + r; if (dx * dx + dz * dz < need * need) return true; continue; }
+                Block b = arena.Blocks[~n];
+                if (!feet && b.Kind != BlockKind.Wall) continue;
+                V2 near;
+                if (Gap(b, p, r, out near) < 0) return true;
+            }
+            return false;
+        }
+
+        // Moves a body out of everything it touches.
+        public V2 Push(V2 p, float body)
+        {
+            int c = At(p);
+            if (c < 0) return p;
+            for (int i = first[c]; i < first[c + 1]; i++)
+            {
+                int n = items[i];
+                if (n >= 0)
+                {
+                    Solid s = arena.Solids[n];
+                    V2 d = p - new V2(s.X, s.Z);
+                    float need = s.R + body;
+                    if (d.Len < need) p = new V2(s.X, s.Z) + (d.Len < 1e-3f ? new V2(1, 0) : d.Norm) * need;
+                    continue;
+                }
+                Block b = arena.Blocks[~n];
+                V2 near;
+                if (Gap(b, p, body, out near) >= 0) continue;
+                V2 away = p - near;
+                if (away.Len > 1e-3f) { p = near + away.Norm * body; continue; }
+                // The middle is already inside: leave through the closest side.
+                float left = p.X - (b.X - b.W), right = b.X + b.W - p.X, down = p.Z - (b.Z - b.H), up = b.Z + b.H - p.Z, least = Math.Min(Math.Min(left, right), Math.Min(down, up));
+                if (least == left) p.X = b.X - b.W - body; else if (least == right) p.X = b.X + b.W + body; else if (least == down) p.Z = b.Z - b.H - body; else p.Z = b.Z + b.H + body;
+            }
+            return p;
+        }
+
+        public bool Sees(V2 a, V2 b)
+        {
+            V2 d = b - a;
+            int steps = (int)(d.Len / 0.3f);
+            for (int i = 1; i < steps; i++) if (Hits(a + d * ((float)i / steps), 0.05f, false)) return false;
+            return true;
+        }
+
+        // Can a body walk straight from a to b?
+        public bool Walks(V2 a, V2 b, float body)
+        {
+            V2 d = b - a;
+            int steps = Math.Max(1, (int)(d.Len / 0.35f));
+            for (int i = 1; i <= steps; i++) if (Hits(a + d * ((float)i / steps), body, true)) return false;
+            return true;
+        }
     }
 
     public static class Arenas

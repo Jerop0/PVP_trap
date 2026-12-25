@@ -45,6 +45,7 @@ namespace RuneTrap.Core
         public Objective Objective;
         public ArenaDef Arena = Arenas.Court;
         public Wave[] Waves = { };
+        public int Loops = 1;               // how often the waves come
         public ClassInfo Enemy;             // the one shown on the map
         public int Level, Gold, Xp, Iron, Dust, Threads;
         public Power Power = Power.None;
@@ -81,6 +82,9 @@ namespace RuneTrap.Core
     public static class Missions
     {
         public const int PerChapter = 6, StarsPerMission = 3;
+        // Guns hit far harder than the old weapons, so everything that stands in front of one is tougher.
+        // Counted once for missions, trials and hunts. Small enemies also come in pairs.
+        public const float Tough = 1.55f, EliteTough = 3.4f, BossTough = 6.2f, PortalTough = 1.5f, AllyTough = 2.8f;
         public static readonly string[] Chapters = { "Old Crypt", "Ember Halls", "Frozen Gate", "Rot Throne", "The Fallen Capital" };
         static readonly Goal Snare = new Goal(GoalKind.NoSnare, 0);
         static readonly List<Mission> list = new List<Mission>();
@@ -89,7 +93,7 @@ namespace RuneTrap.Core
         static Goal Fast(float s) { return new Goal(GoalKind.UnderTime, s); }
         static Goal Hp(float f) { return new Goal(GoalKind.HealthAbove, f); }
         static Goal Ally(float f) { return new Goal(GoalKind.AllyAbove, f); }
-        static Goal Hits(int n) { return new Goal(GoalKind.HitsBelow, n); }
+        static Goal Hits(int n) { return new Goal(GoalKind.HitsBelow, n * 2); }
         static Goal Kill(int n) { return new Goal(GoalKind.Kills, n); }
         static Goal Stop(int n) { return new Goal(GoalKind.Interrupts, n); }
         static Goal Taken(float f) { return new Goal(GoalKind.TakenBelow, f); }
@@ -111,6 +115,7 @@ namespace RuneTrap.Core
                 Enemy = waves[waves.Length - 1].Units[0], Level = level, BotSkill = Math.Min(0.95f, 0.2f + 0.05f * level), Boss = boss ? chapter : -1, Side = slot == 2 || slot == 4,
                 Power = new Power((0.92f + 0.03f * level) * (boss ? 0.92f : 1), (0.72f + 0.025f * level) * group * (boss ? 0.85f : 1)),
                 Gold = (28 + 12 * level) * (boss ? 2 : 1), Xp = 31 + 14 * level + (boss ? 40 : 0),
+                Loops = i > 0 && waves.Length < 4 && o == Objective.Eliminate ? 2 : 1,
                 Iron = 2 + chapter + (boss ? 6 : 0), Dust = 1 + chapter / 2 + (boss ? 4 : 0), Threads = boss ? 5 : slot == 2 || slot == 4 ? 2 : 0
             };
             if (boss) m.Enemy = Monsters.Bosses[chapter];
@@ -146,7 +151,7 @@ namespace RuneTrap.Core
             Add("Under the Ice", Objective.Portals, a[5], Fast(80), Hits(18), 0, 2, null, "Something opens beneath the frozen lake. Close it.", W(rat), W(archer));
             Add("Missing Scout", Objective.Escort, a[6], Ally(0.5f), Hp(0.5f), 0, 0, Monsters.Refugee, "Bring home the scout stranded at the watchtower.", W(stalker), W(singer), W(archer, archer));
             Add("Mirror Crossing", Objective.Elite, a[5], Fast(80), Stop(1), 0, 0, null, "Cross the ice as the mirror mage fractures the river.", W(rat, rat), W(Monsters.MirrorMage));
-            Add("Unbroken Ice", Objective.Survive, a[6], Kill(9), Taken(0.8f), 70, 0, null, "The scout saw Mara enter the breach willingly. Hold the pass and learn why.", W(stalker), W(singer, rat), W(warden), W(archer, rat, rat));
+            Add("Unbroken Ice", Objective.Survive, a[6], Kill(9), Taken(1.3f), 70, 0, null, "The scout saw Mara enter the breach willingly. Hold the pass and learn why.", W(stalker), W(singer, rat), W(warden), W(archer, rat, rat));
             Add("Frost Stalker", Objective.Boss, a[5], Fast(130), Snare, 0, 0, null, "Dodge the ice hunter's ambush to recover the third seal.", W(Monsters.Bosses[2]));
 
             // Chapter 4: Rot Throne
@@ -209,7 +214,7 @@ namespace RuneTrap.Core
 
         public int LootXp { get { return lootXp; } }
         public int LootGold { get { return lootGold; } }
-        public int WaveCount { get { return Mission.Waves.Length; } }
+        public int WaveCount { get { return Mission.Waves.Length * Mission.Loops; } }
 
         public Encounter(Mission m, Build hero, uint seed, float health = 0)
         {
@@ -223,15 +228,15 @@ namespace RuneTrap.Core
             switch (m.Objective)
             {
                 case Objective.Protect:
-                    Ally = Duel.AddUnit(m.Ally, m.Level, new Power(1, 1), 0, new V2(0, -1));
+                    Ally = Duel.AddUnit(m.Ally, m.Level, new Power(Missions.AllyTough, 1), 0, new V2(0, -1));
                     break;
                 case Objective.Escort:
-                    Ally = Duel.AddUnit(m.Ally, m.Level, new Power(1, 1), 0, new V2(1.2f, -r * 0.7f));
+                    Ally = Duel.AddUnit(m.Ally, m.Level, new Power(Missions.AllyTough, 1), 0, new V2(1.2f, -r * 0.7f));
                     Mark(new V2(0, r * 0.8f), 1.4f, 2);
                     break;
                 case Objective.Portals:
                     for (int i = 0; i < m.Count; i++)
-                        Duel.AddUnit(Monsters.Portal, m.Level, new Power(0.5f, m.Power.Damage), 1, new V2(0, r * 0.68f).Turn((i - (m.Count - 1) / 2f) * 1.15f));
+                        Duel.AddUnit(Monsters.Portal, m.Level, new Power(0.5f * Missions.PortalTough, m.Power.Damage), 1, new V2(0, r * 0.68f).Turn((i - (m.Count - 1) / 2f) * 1.15f));
                     break;
                 case Objective.Collect:
                     for (int i = 0; i < m.Count; i++) Mark(new V2(0, r * (0.45f + 0.35f * Duel.Roll())).Turn(i * 6.283f / m.Count + Duel.Roll() * 0.5f), 0.9f, 1);
@@ -262,16 +267,20 @@ namespace RuneTrap.Core
         {
             if (Mission.Waves.Length == 0) return;
             bool endless = Mission.Objective == Objective.Survive || Mission.Objective == Objective.Collect || Mission.Objective == Objective.Capture || Mission.Objective == Objective.Escape || Mission.Objective == Objective.Portals;
-            if (WaveIndex >= Mission.Waves.Length && !endless) return;
+            if (WaveIndex >= WaveCount && !endless) return;
             Wave w = Mission.Waves[WaveIndex % Mission.Waves.Length];
             WaveIndex++;
-            for (int i = 0; i < w.Units.Length; i++)
+            var units = new List<ClassInfo>(w.Units);
+            foreach (ClassInfo c in w.Units) if (c.Hp < 100 && c.Brain != Brain.Healer && units.Count < 4 && Mission.Objective != Objective.Portals) units.Add(c);
+            for (int i = 0; i < units.Count; i++)
             {
-                ClassInfo c = w.Units[i];
+                ClassInfo c = units[i];
                 // Appear on the far side of the hero, never on top of him.
                 V2 away = Hero.Pos.Len < 1 ? new V2(0, 1) : Hero.Pos.Norm * -1f;
-                V2 at = c.Boss ? new V2(0, 4) : away.Turn((i - (w.Units.Length - 1) / 2f) * 0.55f + (Duel.Roll() - 0.5f) * 0.5f) * (Mission.Arena.Radius * 0.78f);
-                Fighter f = Duel.AddUnit(c, Mission.Level, Mission.Power, 1, at);
+                V2 at = c.Boss ? new V2(0, 4) : away.Turn((i - (units.Count - 1) / 2f) * 0.5f + (Duel.Roll() - 0.5f) * 0.5f) * (Mission.Arena.Radius * 0.78f);
+                Power p = Mission.Power;
+                p.Health *= c.Boss ? Missions.BossTough : c.Elite ? Missions.EliteTough : Missions.Tough;
+                Fighter f = Duel.AddUnit(c, Mission.Level, p, 1, at);
                 f.Facing = (Hero.Pos - f.Pos).Norm;
                 if (c.Boss) Boss = f;
                 spawned++;
@@ -302,8 +311,9 @@ namespace RuneTrap.Core
             }
             Duel.Step();
             Clock += Duel.Tick;
-            foreach (DuelEvent e in Duel.Events)
+            for (int i = 0; i < Duel.Events.Count; i++)
             {
+                DuelEvent e = Duel.Events[i];
                 if (e.Type == EventType.Hit && e.Fighter == 0) HitsTaken++;
                 if (e.Type != EventType.Death) continue;
                 Fighter f = Duel.Find(e.Fighter);
@@ -311,11 +321,14 @@ namespace RuneTrap.Core
                 Kills++;
                 lootXp += f.Class.Xp;
                 lootGold += f.Class.Gold;
+                // The rune of a fallen enemy closes some of the hero's wounds.
+                if (!f.Class.Fixed && Hero.Alive) Duel.Restore(Hero, f.Class.Boss ? 0.5f : f.Class.Elite ? 0.2f : f.Class.Hp < 100 ? 0.05f : 0.1f);
                 bots.Remove(f.Index);
             }
             Objectives();
         }
 
+        Nav nav;
         Command Walk(Fighter f)
         {
             if (Mission.Objective != Objective.Escort || Markers.Count == 0) return new Command();
@@ -323,8 +336,10 @@ namespace RuneTrap.Core
             Fighter foe = Duel.Enemy(f);
             bool danger = foe != null && foe.Alive && (foe.Pos - f.Pos).Len < 2.6f, near = (Hero.Pos - f.Pos).Len < 5.5f;
             if (danger || !near) return new Command();
-            V2 dir = (Markers[0].Pos - f.Pos).Norm;
-            if (Duel.HitsSolid(f.Pos + dir * 0.8f, f.Body)) dir = (dir * 0.3f + dir.Side).Norm;
+            if (nav == null) nav = new Nav(Duel.Arena);
+            V2 dir = nav.Toward(f.Pos, Markers[0].Pos), gap = Hero.Pos - f.Pos;
+            // A hero who stands in the way is walked around, never waited for.
+            if (gap.Len < 1.3f && V2.Dot(gap.Norm, dir) > 0.5f) dir = (dir + dir.Side * (V2.Dot(gap, dir.Side) > 0 ? -1f : 1f)).Norm;
             return new Command { Move = dir };
         }
 
@@ -344,7 +359,7 @@ namespace RuneTrap.Core
                 bool onKill = m.Objective == Objective.Eliminate || m.Objective == Objective.Elite || m.Objective == Objective.Timed || m.Objective == Objective.Protect;
                 if (onKill ? foes == 0 && waveWait <= 0 : foes < most && waveWait <= 0 && (!portals || Duel.Crowd(1) <= Duel.PortalCrowd))
                 {
-                    bool more = !onKill || WaveIndex < m.Waves.Length;
+                    bool more = !onKill || WaveIndex < WaveCount;
                     if (!more) { Duel.Finish(0); return; }
                     NextWave();
                     waveWait = onKill ? 1.2f : portals ? 13f : 7f;
@@ -371,7 +386,7 @@ namespace RuneTrap.Core
                     if (DoneMarkers() == Markers.Count) Duel.Finish(0);
                     break;
                 case Objective.Capture:
-                    Charge(3.5f);
+                    Charge(5.5f);
                     if (DoneMarkers() == Markers.Count) Duel.Finish(0);
                     break;
                 case Objective.Escape:

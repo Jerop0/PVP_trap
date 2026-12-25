@@ -28,14 +28,17 @@ namespace RuneTrap.Core
         public int Cast;        // 0 = nothing, 1..3 = spells, 4 = ultimate, 5 = dodge
         public bool HasAim;     // false = aim at the nearest enemy
         public V2 Aim;          // from the caster to the target point, in metres
+        public bool Fire, Reload, Swap;
+        public V2 Look;         // where the gun points, in metres. Zero = the gun takes the nearest enemy itself
     }
 
-    public enum EventType { Swing, Shoot, Cast, Hit, Heal, Blast, Snared, WallUp, Death, Windup, Interrupt, Phase, Immune, Reflect, Spawn, WallCrash, Status }
+    public enum EventType { Swing, Shoot, Cast, Hit, Heal, Blast, Snared, WallUp, Death, Windup, Interrupt, Phase, Immune, Reflect, Spawn, WallCrash, Status, Reload, Swap, Trap, Arc, Respawn, Capture, Pickup }
 
     public struct DuelEvent
     {
         public EventType Type;
         public int Fighter;     // who it is about
+        public int By;          // who did it, or -1
         public float Amount;
         public V2 Pos;
         public Effect Effect;
@@ -60,6 +63,25 @@ namespace RuneTrap.Core
         public V2 CastAim;
         public bool Moving;
         public Command Input;
+        // Guns. Only heroes carry them; monsters strike with their class attack.
+        public readonly int[] Arms = { -1, -1 }, Ammo = new int[2];
+        public readonly float[] ArmPower = { 1, 1 };
+        public int Held, Burst;
+        public int Rounds;                      // counts shots and decides their spread, so phone and server agree
+        public float GunCd, Reloading, ReloadTotal, Bloom, Spin, Swapping, Trigger, Aiming;
+        public V2 Look;
+        public float LookFar;
+        public bool Hidden;                     // in tall grass, and the other team cannot see it
+        public float Calm = 9, Quiet = 9;       // seconds without a wound, seconds without noise
+        // The rune trap: the first hit marks one side, a hit from another side closes it.
+        public float MarkTime, TrapCd;
+        public V2 MarkSide;
+        public int MarkBy = -1;
+        public int Kills, Deaths, Assists, Traps;
+        public float Holding;                   // seconds on a post
+        public bool Armed { get { return Arms[0] >= 0; } }
+        public GunDef Gun { get { return Guns.Get(Arms[Held]); } }
+
         public int WeaponHits, SpellCasts, Phase = 1;
         public int Master = -1;                 // who called this helper, or -1
         public float Life;                      // helpers vanish when this runs out; 0 = never
@@ -67,7 +89,9 @@ namespace RuneTrap.Core
         public int Interrupts, SnaresHit;
 
         internal Ability DashSpell;             // set while a dash can hurt somebody
-        internal float DashDamage, Primed = 1, Clock, LinkHeal;
+        internal float DashDamage, Primed, Clock, LinkHeal;      // Primed: seconds of stronger shots after a roll
+        internal readonly Dictionary<int, float> HurtBy = new Dictionary<int, float>();
+        internal int LastBy = -1;
         internal int LinkTarget = -1, HardCc, DotTicks;
         internal float HardCcReset;
         internal bool StoodUp, Hooked;
@@ -95,6 +119,7 @@ namespace RuneTrap.Core
         public Power Gear = Power.None;
         public Loadout Loadout = Loadout.Starter;
         public int[] Ranks = new int[7];        // training rank of the six spells and the ultimate
+        public int GunRank, SideRank;           // smithing, missions only
 
         // The same for everybody: level 10, no gear, no ranks.
         public static Build Fair(ClassId c, Loadout l)
@@ -109,6 +134,8 @@ namespace RuneTrap.Core
         public Effect Effect;   // None = normal attack
         public V2 Pos, Vel;
         public float Life, Damage, Radius = Duel.ShotRadius;
+        public GunDef Gun;      // null = a spell or a monster's shot
+        public float Total;     // seconds from muzzle to full range
         internal Ability Spell;
         internal List<int> Pierced;
     }
@@ -136,7 +163,7 @@ namespace RuneTrap.Core
     }
 
     // One fight. Any number of fighters in two teams; Fighters[0] is the hero (or player A).
-    public class Duel
+    public partial class Duel
     {
         public const float Tick = 1f / 30f;
         public const float StartRadius = 11f, ShotRadius = 0.25f, NoRing = 100000;
@@ -169,6 +196,7 @@ namespace RuneTrap.Core
             Seed(seed);
             Radius = arena.Radius;
             foreach (Solid s in arena.Solids) Pillars.Add(new Zone { Kind = ZoneKind.Wall, Pos = new V2(s.X, s.Z), Radius = s.R, Owner = -1, Team = -1, Time = 1, Total = 1 });
+            if (a == null) return;
             AddHero(a, 0, new V2(0, -7));
             if (b != null) AddHero(b, 1, new V2(0, 7));
         }
@@ -195,6 +223,10 @@ namespace RuneTrap.Core
                 for (int i = 0; i < 3; i++) f.SlotPower[i] = Classes.RankPower(b.Ranks[b.Loadout.Slot(i)]);
                 f.SlotPower[3] = Classes.RankPower(b.Ranks[6]);
                 f.SlotPower[4] = 1;
+                f.Arms[0] = b.Loadout.Gun; f.Arms[1] = b.Loadout.Side;
+                f.ArmPower[0] = Guns.RankPower(b.GunRank); f.ArmPower[1] = Guns.RankPower(b.SideRank);
+                for (int i = 0; i < 2; i++) f.Ammo[i] = Guns.Get(f.Arms[i]).Magazine;
+                f.Look = f.Facing;
             }
             return f;
         }
@@ -237,7 +269,7 @@ namespace RuneTrap.Core
             foreach (Fighter e in Fighters)
             {
                 if (e.Team == f.Team) continue;
-                float s = (e.Pos - f.Pos).Len + (e.Alive ? 0 : 1000) + (f.Class.Monster || CanSee(f.Pos, e.Pos) ? 0 : 6);
+                float s = (e.Pos - f.Pos).Len + (e.Alive ? 0 : 1000) + (e.Hidden ? 100 : 0) + (f.Class.Monster || CanSee(f.Pos, e.Pos) ? 0 : 6);
                 if (s < bestScore) { bestScore = s; best = e; }
             }
             return best;
@@ -258,14 +290,6 @@ namespace RuneTrap.Core
         }
 
         bool InReach(Fighter f, Fighter e) { return (e.Pos - f.Pos).Len <= f.Class.AttackRange + e.Body - 0.45f && CanSee(f.Pos, e.Pos); }
-
-        // Whom the weapon hits. A hero who stands at a mission portal strikes the portal: its guards are always closer,
-        // so with the nearest enemy only, the portal would never be hit. Spells still go where the player aims.
-        Fighter WeaponTarget(Fighter f)
-        {
-            Fighter p = f.Class.Monster ? null : Portal(f);
-            return p != null && InReach(f, p) ? p : Enemy(f);
-        }
 
         // Advance the whole match by one tick (1/30 s). Same commands in = same match out.
         public void Step(Command c0, Command c1)
@@ -305,9 +329,11 @@ namespace RuneTrap.Core
             return Math.Max(0, SmallRadius * (1 - (t - ShrinkEnd) / (CloseEnd - ShrinkEnd)));
         }
 
+        public float RingStart, RingPace = 1;       // rounds start the ring again; big maps close more slowly
+
         void UpdateRing()
         {
-            Radius = RingAt(Time - ringDelay, Arena.Radius);
+            Radius = RingAt((Time - RingStart - ringDelay) * RingPace, Arena.Radius);
             foreach (Fighter f in Fighters)
             {
                 if (!f.Alive || f.Pos.Len <= Radius) continue;
@@ -333,12 +359,15 @@ namespace RuneTrap.Core
             float cool = Tick * (1 + f.Gear.Cooldown);
             for (int i = 0; i < f.Cooldowns.Length; i++) f.Cooldowns[i] = Math.Max(0, f.Cooldowns[i] - cool);
             for (int i = 0; i < Fighter.Statuses; i++) f.Time[i] = Math.Max(0, f.Time[i] - Tick);
+            f.MarkTime = Math.Max(0, f.MarkTime - Tick);
+            f.TrapCd = Math.Max(0, f.TrapCd - Tick);
             f.HardCcReset -= Tick;
             if (f.HardCcReset <= 0) f.HardCc = 0;
             Dots(f);
             if (!f.Alive) return;
             if (k.Boss) CheckPhase(f);
             Helpers(f);
+            if (f.Armed) GunClock(f, c);
 
             if (f.DashTime > 0) { StepDash(f); return; }
             if (f.Stun > 0) { f.Vel = new V2(0, 0); return; }
@@ -354,7 +383,8 @@ namespace RuneTrap.Core
                 return;
             }
             if (c.Cast >= 1 && c.Cast <= f.Kit.Length) StartCast(f, c.Cast - 1, c);
-            if (f.CastSlot < 0 && f.DashTime <= 0) AutoAttack(f);
+            if (f.CastSlot >= 0 || f.DashTime > 0) return;
+            if (f.Armed) StepGun(f, c); else AutoAttack(f);
         }
 
         void StepWalk(Fighter f, V2 move)
@@ -367,6 +397,7 @@ namespace RuneTrap.Core
                 if (f.Slow > 0) speed *= 1 - f.Mag[(int)Status.Slow];
                 if (f.Has(Status.Haste)) speed *= 1 + f.Mag[(int)Status.Haste];
                 if (f.CastSlot >= 0) speed *= f.Class.Monster ? 0.15f : 0.65f;
+                if (f.Armed) speed *= f.Gun.Hold * (f.Trigger > 0 ? f.Gun.Walk : 1);
                 want = move * (speed * Math.Min(1, len) / len);
                 f.Moving = true;
             }
@@ -376,20 +407,19 @@ namespace RuneTrap.Core
             f.Vel = diff.Len <= most ? want : f.Vel + diff.Norm * most;
             if (f.Root > 0) f.Vel = new V2(0, 0);
             if (f.Vel.Len > 0.01f) Move(f, f.Vel * Tick);
-            if (len > 0.08f && f.CastSlot < 0) f.Facing = move.Norm;
+            if (len > 0.08f && f.CastSlot < 0 && f.Aiming <= 0) f.Facing = move.Norm;
         }
 
         void AutoAttack(Fighter f)
         {
             ClassInfo k = f.Class;
             if (f.AttackCd > 0 || k.AttackDamage <= 0 || f.Has(Status.Fear)) return;
-            Fighter e = WeaponTarget(f);
-            if (e == null || !e.Alive || !InReach(f, e)) return;
+            Fighter e = Enemy(f);
+            if (e == null || !e.Alive || e.Hidden || !InReach(f, e)) return;
             V2 to = e.Pos - f.Pos;
             f.AttackCd = k.AttackDelay;
             f.Facing = to.Norm;
-            float dmg = k.AttackDamage * f.WeaponPower * f.Primed;
-            f.Primed = 1;
+            float dmg = k.AttackDamage * f.WeaponPower;
             if (k.AttackIsShot)
             {
                 Shoot(f, null, to.Norm, 13f, k.AttackRange + 1.5f, dmg);
@@ -406,8 +436,9 @@ namespace RuneTrap.Core
         {
             f.WeaponHits++;
             if (f.Passive(ClassId.Hunter, 2) && f.WeaponHits % 4 == 0) dmg *= 1.6f;
-            Hurt(e, dmg, f.Class.AttackSchool, f);
-            if (f.Passive(ClassId.Shaman, 2)) Apply(e, Status.Slow, 0.6f, 0.25f, f);
+            if (f.Armed) Rune(e, f);
+            Hurt(e, dmg, f.Armed ? School.Physical : f.Class.AttackSchool, f);
+            if (f.Passive(ClassId.Shaman, 2)) Apply(e, Status.Slow, 0.6f, 0.2f, f);
         }
 
         void StepDash(Fighter f)
@@ -417,7 +448,7 @@ namespace RuneTrap.Core
             Move(f, step);
             bool blocked = (f.Pos - before).Len < step.Len * 0.45f;
             Ability a = f.DashSpell;
-            if (a != null)
+            if (a != null && !Replica)
             {
                 foreach (Fighter e in Fighters)
                 {
@@ -472,7 +503,7 @@ namespace RuneTrap.Core
             {
                 f.Clock = 0;
                 Fighter m = Find(f.Master);
-                if (m != null && m.Alive) Heal(m, m.MaxHp * 0.012f, Effect.HealingRoots);
+                if (m != null && m.Alive) Heal(m, m.MaxHp * 0.005f, Effect.HealingRoots);
             }
             else if (b == Brain.Portal && f.Clock >= (f.Master < 0 ? PortalDelay : 7))
             {
@@ -537,6 +568,8 @@ namespace RuneTrap.Core
             if (!Ready(f, slot)) return;
             Ability a = f.Kit[slot];
             if (IsDash(a.Effect) && f.Root > 0) return;
+            if (a.Effect != Effect.Dodge) f.Quiet = 0;
+            f.Burst = 0;
             V2 aim = AimOf(f, a, c);
             f.Mana -= a.Mana;
             f.Cooldowns[slot] = a.Cooldown * (a.Effect == Effect.Dodge && f.Passive(ClassId.Hunter, 1) ? 0.7f : 1);
@@ -597,7 +630,7 @@ namespace RuneTrap.Core
                     V2 way = move.Len > 0.1f ? move.Norm : a.Effect == Effect.Roll ? dir * -1f : f.Facing;
                     f.Facing = way;
                     Dash(f, way, a.Speed, a.Range);
-                    if (a.Effect == Effect.Roll) f.Primed = 1.35f;
+                    if (a.Effect == Effect.Roll) { f.Primed = 1.5f; if (f.Armed) { f.Ammo[f.Held] = f.Gun.Magazine; f.Reloading = 0; } }
                     else if (f.Passive(ClassId.Hunter, 1)) Apply(f, Status.Haste, 1.2f, 0.25f, f);
                     break;
                 case Effect.Snare:
@@ -826,32 +859,37 @@ namespace RuneTrap.Core
             z.Length = length;
         }
 
+        // Fast bullets cross more than a metre per tick, so the whole way is tested and not only its end.
         void StepShots()
         {
             for (int i = Shots.Count - 1; i >= 0; i--)
             {
+                if (i >= Shots.Count) continue;
                 Shot s = Shots[i];
-                s.Pos += s.Vel * Tick;
-                s.Life -= Tick;
                 Fighter owner = Find(s.Owner), hit = null;
                 if (owner == null) { Shots.RemoveAt(i); continue; }
-                foreach (Fighter e in Fighters)
+                V2 from = s.Pos, way = s.Vel * Tick;
+                float len = Math.Max(1e-4f, way.Len), free = 1, best = 2;
+                int parts = Math.Max(1, (int)Math.Ceiling(len / 0.35f));
+                bool blocked = false;
+                for (int n = 1; n <= parts; n++) if (HitsSolid(from + way * ((float)n / parts), ShotRadius * 0.6f)) { blocked = true; free = (n - 0.5f) / parts; break; }
+                for (int k = 0; k < Fighters.Count; k++)
                 {
-                    if (e.Team == owner.Team || !e.Alive || (e.Pos - s.Pos).Len >= e.Body + s.Radius) continue;
-                    if (s.Pierced != null && s.Pierced.Contains(e.Index)) continue;
-                    hit = e;
-                    break;
-                }
-                bool blocked = hit == null && HitsSolid(s.Pos, ShotRadius * 0.6f);
-                if (hit != null && s.Pierced != null)
-                {
-                    s.Pierced.Add(hit.Index);
+                    Fighter e = Fighters[k];
+                    if (e.Team == owner.Team || !e.Alive || s.Pierced != null && s.Pierced.Contains(e.Index)) continue;
+                    float t = Math.Max(0, Math.Min(free, V2.Dot(e.Pos - from, way) / (len * len)));
+                    if ((from + way * t - e.Pos).Len >= e.Body + s.Radius) continue;
+                    if (s.Pierced == null) { if (t < best) { best = t; hit = e; } continue; }
+                    s.Pierced.Add(e.Index);
+                    if (s.Gun != null) { GunHit(owner, e, s, s.Pierced.Count > 1 ? 0.7f : 1); continue; }
                     owner.WeaponHits++;
-                    Hurt(hit, s.Damage, School.Physical, owner, false, 0.5f);
-                    hit = null;
+                    if (owner.Armed) Rune(e, owner);
+                    Hurt(e, s.Damage, School.Physical, owner, false, 0.5f);
                 }
+                s.Pos = from + way * (hit != null ? best : free);
+                s.Life -= Tick;
                 if (hit == null && !blocked && s.Life > 0) continue;
-                Shots.RemoveAt(i);
+                Shots.Remove(s);
                 Land(s, owner, hit);
             }
         }
@@ -859,6 +897,8 @@ namespace RuneTrap.Core
         void Land(Shot s, Fighter owner, Fighter hit)
         {
             Ability a = s.Spell;
+            if (Replica) return;
+            if (s.Gun != null) { if (hit != null) GunHit(owner, hit, s, 1); return; }
             if (s.Effect == Effect.Fireball)
             {
                 Emit(EventType.Blast, owner, 1.5f, s.Pos, s.Effect);
@@ -874,6 +914,7 @@ namespace RuneTrap.Core
                 return;
             }
             if (a.Effect == Effect.TripleShot) owner.WeaponHits++;
+            if (owner.Armed) Rune(hit, owner);
             Hurt(hit, s.Damage, a.School, owner);
             if (a.StatusTime > 0) Apply(hit, a.Status, a.StatusTime, a.StatusPower, owner);
             if (a.Effect == Effect.IronHook)
@@ -1094,7 +1135,7 @@ namespace RuneTrap.Core
         // Every wound in the game goes through here. quiet = damage over time, which is never reflected or critical.
         public void Hurt(Fighter f, float amount, School school, Fighter by, bool quiet = false, float pierce = 0)
         {
-            if (!f.Alive || amount <= 0) return;
+            if (!f.Alive || amount <= 0 || Replica) return;
             if (f.Has(Status.Immune)) { if (!quiet) Emit(EventType.Immune, f, 0, f.Pos, Effect.None); return; }
 
             if (by != null)
@@ -1116,7 +1157,8 @@ namespace RuneTrap.Core
                 Hurt(by, returned, school, f, true);
                 if ((by.Pos - f.Pos).Len < 3) Apply(by, Status.Stun, 0.5f, 0, f);
             }
-            if (f.Shield > 0) amount *= 1 - f.Mag[(int)Status.Shield] * (1 - pierce);
+            // A shield covers the front and the sides. Whoever gets behind it hits in full.
+            if (f.Shield > 0 && (by == null || V2.Dot((by.Pos - f.Pos).Norm, f.Facing) > -0.35f)) amount *= 1 - f.Mag[(int)Status.Shield] * (1 - pierce);
             if (f.Has(Status.Fortress)) amount *= 1 - f.Mag[(int)Status.Fortress] * (1 - pierce);
             float armor = school == School.Physical ? f.Class.Armor : f.Class.Resist[(int)school] + f.Gear.Resist;
             amount *= 1 - Math.Min(0.75f, Math.Max(-0.5f, armor));
@@ -1125,9 +1167,11 @@ namespace RuneTrap.Core
 
             f.Hp -= amount;
             f.Taken += amount;
+            f.Calm = f.Quiet = 0;
             if (by != null)
             {
                 by.Dealt += amount;
+                if (by.Team != f.Team) { f.HurtBy[by.Index] = Time; f.LastBy = by.Index; }
                 if (by.LinkTarget == f.Index && f.Has(Status.Link))
                 {
                     if ((by.Pos - f.Pos).Len > 8.5f) { f.Time[(int)Status.Link] = 0; by.LinkTarget = -1; }
@@ -1143,7 +1187,7 @@ namespace RuneTrap.Core
                 f.Mag[(int)Status.Shield] = 0.75f;
             }
             f.Hp = Math.Max(0, f.Hp);
-            Emit(EventType.Hit, f, amount, f.Pos, by != null && by.CastSlot >= 0 ? by.Kit[by.CastSlot].Effect : Effect.None);
+            Emit(EventType.Hit, f, amount, f.Pos, by != null && by.CastSlot >= 0 ? by.Kit[by.CastSlot].Effect : Effect.None, by != null ? by.Index : -1);
             if (f.Hp <= 0) Fall(f, by);
         }
 
@@ -1153,12 +1197,29 @@ namespace RuneTrap.Core
             f.Clock = 0;
             f.CastSlot = -1;
             f.DashTime = 0;
-            Emit(EventType.Death, f, 0, f.Pos, Effect.None);
+            // Burning to death still counts for whoever lit the fire.
+            float when;
+            if (by == null && f.LastBy >= 0 && f.HurtBy.TryGetValue(f.LastBy, out when) && Time - when < 6) by = Find(f.LastBy);
+            Fighter owner = by != null && by.Master >= 0 ? Find(by.Master) ?? by : by;
+            if (owner != null && !f.Class.Fixed)
+            {
+                if (owner.Team != f.Team) owner.Kills++;
+                foreach (KeyValuePair<int, float> h in f.HurtBy)
+                {
+                    Fighter a = h.Key == owner.Index || Time - h.Value > 6 ? null : Find(h.Key);
+                    if (a != null && a.Team == owner.Team) a.Assists++;
+                }
+            }
+            f.Deaths++;
+            f.HurtBy.Clear();
+            f.LastBy = -1;
+            f.MarkTime = 0;
+            Emit(EventType.Death, f, 0, f.Pos, Effect.None, owner != null ? owner.Index : -1);
         }
 
         void Heal(Fighter f, float amount, Effect e)
         {
-            if (!f.Alive) return;
+            if (!f.Alive || Replica) return;
             if (f.Has(Status.HealCut)) amount *= 1 - f.Mag[(int)Status.HealCut];
             amount = Math.Min(amount, f.MaxHp - f.Hp);
             if (amount <= 0) return;
@@ -1173,7 +1234,7 @@ namespace RuneTrap.Core
         // That makes endless stun chains impossible for everybody.
         public void Apply(Fighter f, Status s, float time, float power, Fighter by)
         {
-            if (!f.Alive || time <= 0) return;
+            if (!f.Alive || time <= 0 || Replica) return;
             if (f.Has(Status.Immune) && by != null && by.Team != f.Team) return;
             if (IsHard(s))
             {
@@ -1195,7 +1256,7 @@ namespace RuneTrap.Core
 
         void Knock(Fighter f, V2 dir, float speed, float time, Fighter by)
         {
-            if (!f.Alive || f.Class.Fixed || f.Class.Boss || f.Has(Status.Fortress)) return;
+            if (!f.Alive || f.Class.Fixed || f.Class.Boss || f.Has(Status.Fortress) || f.Has(Status.Immune) || Replica) return;
             Interrupt(f, by);
             f.DashVel = dir * speed;
             f.DashTime = time;
@@ -1204,29 +1265,24 @@ namespace RuneTrap.Core
 
         // ---------------- movement and walls ----------------
 
-        V2 Inside(V2 p, float margin)
-        {
-            float max = Arena.Radius - margin;
-            return p.Len > max ? p.Norm * max : p;
-        }
+        V2 Inside(V2 p, float margin) { return Arena.Inside(p, margin); }
 
         bool Occupied(V2 p, float r)
         {
             foreach (Fighter f in Fighters) if (f.Alive && (f.Pos - p).Len < f.Body + r - 0.1f) return true;
-            foreach (Zone z in Pillars) if ((z.Pos - p).Len < z.Radius * 0.6f) return true;
-            return p.Len > Arena.Radius;
+            return Arena.Map.Hits(p, 0.05f, false) || !Arena.Contains(p);
         }
 
         // The closest free place to p.
         public V2 Free(V2 p, float body)
         {
             p = Inside(p, body);
-            for (int i = 0; i < 24; i++)
+            for (int i = 0; i < 48; i++)
             {
                 V2 q = i == 0 ? p : Inside(p + new V2(0.5f + 0.25f * (i / 6), 0).Turn(i * 1.05f), body);
-                if (!HitsSolid(q, body)) return q;
+                if (!Blocked(q, body)) return q;
             }
-            return new V2(0, 0);
+            return p;
         }
 
         void Move(Fighter f, V2 delta)
@@ -1236,8 +1292,7 @@ namespace RuneTrap.Core
             int steps = Math.Max(1, (int)Math.Ceiling(delta.Len / 0.3f));
             for (int i = 0; i < steps; i++)
             {
-                f.Pos += delta * (1f / steps);
-                PushOut(f, Pillars);
+                f.Pos = Arena.Map.Push(f.Pos + delta * (1f / steps), f.Body);
                 PushOut(f, Zones);
                 f.Pos = Inside(f.Pos, f.Body);
             }
@@ -1272,20 +1327,24 @@ namespace RuneTrap.Core
                 }
         }
 
-        public bool HitsSolid(V2 p, float r)
+        bool WallZone(V2 p, float r)
         {
-            foreach (Zone z in Pillars) if ((p - z.Pos).Len < z.Radius + r) return true;
             foreach (Zone z in Zones) if (z.Kind == ZoneKind.Wall && (p - z.Pos).Len < z.Radius + r) return true;
             return false;
         }
 
+        // Stops shots and sight.
+        public bool HitsSolid(V2 p, float r) { return Arena.Map.Hits(p, r, false) || WallZone(p, r); }
+        // Stops feet: also low cover and water.
+        public bool Blocked(V2 p, float body) { return Arena.Map.Hits(p, body, true) || WallZone(p, body); }
+
         public bool CanSee(V2 a, V2 b)
         {
             V2 d = b - a;
-            int steps = (int)(d.Len / 0.3f);
-            for (int i = 1; i < steps; i++)
-                if (HitsSolid(a + d * ((float)i / steps), 0.05f)) return false;
-            return true;
+            float len = Math.Max(1e-4f, V2.Dot(d, d));
+            foreach (Zone z in Zones)
+                if (z.Kind == ZoneKind.Wall && (a + d * Math.Max(0, Math.Min(1, V2.Dot(z.Pos - a, d) / len)) - z.Pos).Len < z.Radius + 0.05f) return false;
+            return Arena.Map.Sees(a, b);
         }
 
         void CheckEnd()
@@ -1298,9 +1357,9 @@ namespace RuneTrap.Core
             Winner = a ? 0 : b ? 1 : -1;
         }
 
-        void Emit(EventType type, Fighter f, float amount, V2 pos, Effect effect)
+        void Emit(EventType type, Fighter f, float amount, V2 pos, Effect effect, int by = -1)
         {
-            Events.Add(new DuelEvent { Type = type, Fighter = f.Index, Amount = amount, Pos = pos, Effect = effect });
+            Events.Add(new DuelEvent { Type = type, Fighter = f.Index, By = by, Amount = amount, Pos = pos, Effect = effect });
         }
     }
 }
