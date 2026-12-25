@@ -48,7 +48,7 @@ namespace RuneTrap
             for (int i = 0; i < arcs.Length; i++) { arcs[i] = Ui.Image(world, Art.HurtArc, Color.clear); arcs[i].rectTransform.anchorMin = arcs[i].rectTransform.anchorMax = arcs[i].rectTransform.pivot = new Vector2(0.5f, 0.5f); arcs[i].rectTransform.sizeDelta = new Vector2(440, 440); }
             ClassInfo c = d.Fighters[0].Class;
 
-            RectTransform me = Ui.Put(Ui.Box(root, new Color(0.06f, 0.09f, 0.15f, 0.72f), Color.clear, false), 14, 12, 352, 74);
+            RectTransform me = Ui.Put(Ui.Box(root, new Color(0.06f, 0.09f, 0.15f, 0.92f), Color.clear, false), 14, 12, 352, 74);
             Ui.Put(Ui.Spell(me, c.Name, Effects.ColorOf(c.Abilities[0].Effect)), 8, 8, 58, 58);
             heroName = Ui.Put(Ui.Label(me, name + "  " + d.Fighters[0].Progress.Level, 17, Ui.Text, TextAnchor.MiddleLeft, true), 76, 5, 264, 20);
             hp = Ui.Bar(me, Ui.Good, true, 15); Ui.Put(hp.Root, 74, 27, 268, 22);
@@ -79,12 +79,12 @@ namespace RuneTrap
             Ui.Shade(warning, 0.9f);
 
             stick = Round(world, Art.Hoop, new Color(1, 1, 1, 0.35f));
-            Ui.Fill(Ui.Image(stick, Art.Disc, new Color(0.1f, 0.15f, 0.25f, 0.3f)));
+            Ui.Fill(Ui.Image(stick, Art.Disc, new Color(0.06f, 0.1f, 0.18f, 0.5f)));
             knob = Round(world, Art.Disc, new Color(0.85f, 0.92f, 1f, 0.55f));
             cancel = Round(world, Art.Disc, new Color(0.35f, 0.1f, 0.1f, 0.85f));
             Ui.Fill(Ui.Icon(cancel, "cross", Ui.Text), 22, 22, 22, 22);
             fire = Round(world, Art.Hoop, new Color(1, 1, 1, 0.4f));
-            Ui.Fill(Ui.Image(fire, Art.Disc, new Color(0.25f, 0.14f, 0.1f, 0.32f)));
+            Ui.Fill(Ui.Image(fire, Art.Disc, new Color(0.16f, 0.08f, 0.05f, 0.5f)));
             fireKnob = Round(world, Art.Disc, new Color(1f, 0.72f, 0.5f, 0.6f));
             Ui.Fill(Ui.Icon(fireKnob, "Hunter's Mark", new Color(0.25f, 0.1f, 0.05f, 0.85f)), 14, 14, 14, 14);
             card = Round(world, Art.Disc, new Color(0.08f, 0.12f, 0.2f, 0.92f));

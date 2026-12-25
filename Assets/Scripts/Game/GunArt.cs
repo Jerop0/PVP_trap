@@ -150,7 +150,7 @@ namespace RuneTrap
                 Vector2 a = Flat(p[t[i]], box, k, w, h), b = Flat(p[t[i + 1]], box, k, w, h), d = Flat(p[t[i + 2]], box, k, w, h);
                 float area = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x);
                 if (Mathf.Abs(area) < 0.01f) continue;
-                Color col = c[t[i]];
+                Color col = Look.Linear ? c[t[i]].gamma : c[t[i]];
                 float shade = col.a < 0.5f ? 1.15f : 0.55f + 0.6f * Mathf.Max(0, Vector3.Dot(n[t[i]], light));
                 col = new Color(col.r * shade, col.g * shade, col.b * shade, 1);
                 int x0 = Mathf.Max(0, (int)Mathf.Min(a.x, Mathf.Min(b.x, d.x))), x1 = Mathf.Min(w - 1, (int)Mathf.Max(a.x, Mathf.Max(b.x, d.x)) + 1), y0 = Mathf.Max(0, (int)Mathf.Min(a.y, Mathf.Min(b.y, d.y))), y1 = Mathf.Min(h - 1, (int)Mathf.Max(a.y, Mathf.Max(b.y, d.y)) + 1);

@@ -8,6 +8,8 @@ namespace RuneTrap
     {
         static readonly Dictionary<string, Shader> shaders = new Dictionary<string, Shader>();
 
+        public static bool Linear { get { return QualitySettings.activeColorSpace == ColorSpace.Linear; } }
+
         static Shader Get(string file, string fallback)
         {
             Shader s;

@@ -118,7 +118,7 @@ namespace RuneTrap
             if (border.a > 0) { Image f = Image(i.transform, Art.FrameSprite, border); f.name = "Border"; }
             return (RectTransform)i.transform;
         }
-        public static RectTransform Card(Transform parent) { return Box(parent, new Color(Panel.r, Panel.g, Panel.b, 0.94f), new Color(Gold.r, Gold.g, Gold.b, 0.4f)); }
+        public static RectTransform Card(Transform parent) { return Box(parent, new Color(Panel.r, Panel.g, Panel.b, 0.96f), new Color(Gold.r, Gold.g, Gold.b, 0.4f)); }
         public static RectTransform Inner(Transform parent) { return Box(parent, Raised, Color.clear, false); }
 
         public static Text Label(Transform parent, string s, int size, Color c, TextAnchor anchor = TextAnchor.MiddleLeft, bool strong = false)
@@ -156,7 +156,7 @@ namespace RuneTrap
 
         public Button Button(Transform parent, string s, Style style, Action run, string icon = null, int size = 22)
         {
-            Color back = style == Style.Primary ? Gold : style == Style.Danger ? Bad : style == Style.Normal ? new Color(0.24f, 0.36f, 0.54f) : new Color(0.15f, 0.22f, 0.33f, 0.92f);
+            Color back = style == Style.Primary ? Gold : style == Style.Danger ? Bad : style == Style.Normal ? new Color(0.24f, 0.36f, 0.54f) : new Color(0.15f, 0.22f, 0.33f, 0.96f);
             Color front = style == Style.Primary ? Ink : Text;
             Image i = Image(parent, Art.ButtonSprite, back, true);
             i.name = "Button " + s;

@@ -33,7 +33,7 @@ namespace RuneTrap
         {
             this.info = info;
             two = info.Mode.TwoSides;
-            RectTransform top = Ui.At(Ui.Box(root, new Color(0.05f, 0.08f, 0.14f, 0.78f), Color.clear, true), 0.5f, 1, 0, 10, two ? 388 : 250, 58);
+            RectTransform top = Ui.At(Ui.Box(root, new Color(0.05f, 0.08f, 0.14f, 0.92f), Color.clear, true), 0.5f, 1, 0, 10, two ? 388 : 250, 58);
             ui.Press(top.GetComponent<Image>(), () => OpenBoard());
             clock = Ui.At(Ui.Label(top, "", 23, Ui.Text, TextAnchor.MiddleCenter, true), 0.5f, 1, 0, 3, 110, 30);
             goal = Ui.At(Ui.Label(top, "", 14, Ui.Dim, TextAnchor.MiddleCenter), 0.5f, 0, 0, -5, 150, 20);
@@ -56,21 +56,21 @@ namespace RuneTrap
             // The small map. Up is always forward.
             ArenaDef a = info.Map;
             float hx = a.Boxed ? a.HalfX : a.Radius, hz = a.Boxed ? a.HalfZ : a.Radius, k = Mathf.Min(150 / (hx * 2), 196 / (hz * 2));
-            map = Ui.At(Ui.Box(root, new Color(0.03f, 0.05f, 0.09f, 0.72f), Color.clear, false), 1, 1, -14, 70, hx * 2 * k + 10, hz * 2 * k + 10);
+            map = Ui.At(Ui.Box(root, new Color(0.03f, 0.05f, 0.09f, 0.9f), Color.clear, false), 1, 1, -14, 70, hx * 2 * k + 10, hz * 2 * k + 10);
             scale = new Vector2(k, k);
             picture = Ui.Rect("Map", map).gameObject.AddComponent<RawImage>();
             picture.raycastTarget = false;
             picture.texture = Draw(a, hx, hz);
             Ui.Fill(picture, 5, 5, 5, 5);
             foreach (Post p in info.Posts) { Image m = Mark(Art.Hoop, Ui.Gold, Mathf.Max(12, p.Radius * 2 * k)); At(m, p.Pos); postMarks.Add(m); }
-            arrow = Mark(Art.Icon("next"), Ui.Good, 17);
+            arrow = Mark(Art.Icon("pointer"), Ui.Gold, 16);
 
             back = Ui.At(Ui.Title(root, "", 50, Ui.Text, TextAnchor.MiddleCenter), 0.5f, 0.5f, 0, -46, 700, 70);
             killer = Ui.At(Ui.Label(root, "", 24, Ui.Dim, TextAnchor.MiddleCenter, true), 0.5f, 0.5f, 0, 8, 700, 34);
             Ui.Shade(killer, 0.9f);
             for (int i = 0; i < 5; i++)
             {
-                var l = new Line { Root = Ui.Put(Ui.Box(root, new Color(0.04f, 0.06f, 0.1f, 0.62f), Color.clear, false), 14, 96 + i * 29, 292, 26), Age = 99 };
+                var l = new Line { Root = Ui.Put(Ui.Box(root, new Color(0.04f, 0.06f, 0.1f, 0.88f), Color.clear, false), 14, 96 + i * 29, 292, 26), Age = 99 };
                 l.By = Ui.Put(Ui.Label(l.Root, "", 16, Blue, TextAnchor.MiddleRight, true), 4, 0, 116, 26);
                 l.Gun = Ui.Put(Ui.Image(l.Root, null, Color.white), 124, 2, 44, 22); l.Gun.preserveAspect = true;
                 l.Whom = Ui.Put(Ui.Label(l.Root, "", 16, Red, TextAnchor.MiddleLeft, true), 172, 0, 116, 26);
@@ -134,7 +134,7 @@ namespace RuneTrap
             Fighter me = d.Fighters[0];
             clock.text = Ui.Time(Mathf.Max(0, Mathf.Ceil(info.Clock)));
             clock.color = info.Clock < 20 && info.State == BattleInfo.Stage.Play ? Ui.Bad : Ui.Text;
-            goal.text = m.Rule == Rule.Rounds ? "Round " + info.Round : m.Rule == Rule.Showdown ? info.Left + " standing" : m.Rule == Rule.Raid ? "Lives " + info.Lives : "to " + m.Goal;
+            goal.text = m.Rule == Rule.Rounds ? Words.T("Round") + " " + info.Round : m.Rule == Rule.Showdown ? info.Left + " " + Words.T("standing") : m.Rule == Rule.Raid ? Words.T("Lives") + " " + info.Lives : Words.T("Goal") + " " + m.Goal;
             if (two)
             {
                 ours.text = ((int)info.Score[0]).ToString(); theirs.text = ((int)info.Score[1]).ToString();

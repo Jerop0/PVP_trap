@@ -122,7 +122,7 @@ namespace RuneTrap
             return Paint("ground" + kind, 256, (x, y) =>
             {
                 float n = Tile(x, y, 6), fine = Mathf.PerlinNoise(x * 40 + 60, y * 40 + 60);
-                if (kind == 2) { float s = 0.8f + n * 0.25f + (fine - 0.5f) * 0.05f; return new Color(s * 0.88f, s * 0.95f, s * 1.02f, 1); }
+                if (kind == 2) { float s = 0.5f + n * 0.2f + (fine - 0.5f) * 0.05f; return new Color(s * 0.8f, s * 0.93f, s * 1.08f, 1); }
                 if (kind == 3) return Color.Lerp(new Color(0.27f, 0.23f, 0.17f), new Color(0.33f, 0.42f, 0.2f), Smooth(0.42f, 0.62f, n)) * (0.85f + fine * 0.3f);
 
                 // Uneven slabs: every row is shifted, every slab has its own shade.
@@ -132,7 +132,7 @@ namespace RuneTrap
                 int col = Mathf.FloorToInt(u) % (int)rows;
                 float dx = Mathf.Min(Mathf.Repeat(u, 1), 1 - Mathf.Repeat(u, 1)), dy = Mathf.Min(Mathf.Repeat(v, 1), 1 - Mathf.Repeat(v, 1)), gap = Mathf.Min(dx, dy) + (fine - 0.5f) * 0.03f;
                 float shade = 0.85f + 0.3f * Mathf.PerlinNoise(col * 5.3f + 0.4f, row * 7.1f + 0.2f) + (n - 0.5f) * 0.35f;
-                if (kind == 1) return Color.Lerp(new Color(1f, 0.36f, 0.06f), new Color(0.24f, 0.2f, 0.21f) * shade, Smooth(0.012f, 0.06f, gap));
+                if (kind == 1) return Color.Lerp(new Color(0.6f, 0.24f, 0.09f), new Color(0.31f, 0.27f, 0.28f) * shade, Smooth(0.006f, 0.032f, gap));
                 Color stone = kind == 4 ? new Color(0.5f, 0.45f, 0.5f) : new Color(0.42f, 0.46f, 0.55f);
                 Color c = stone * shade * Mathf.Lerp(0.5f, 1, Smooth(0.015f, 0.07f, gap)) * (1 + 0.14f * Smooth(0.1f, 0.06f, gap));
                 if (kind == 0) c = Color.Lerp(c, new Color(0.25f, 0.36f, 0.28f), Smooth(0.6f, 0.75f, n) * 0.6f);      // moss
@@ -291,6 +291,7 @@ namespace RuneTrap
                 case "skull": return Mathf.Min(Mathf.Max(Len(x, y - 0.15f) - 0.65f, 0.17f - Len(x - 0.26f, y - 0.1f), 0.17f - Len(x + 0.26f, y - 0.1f), 0.07f - Len(x, y + 0.2f)), Mathf.Max(Box(x, y + 0.6f, 0.34f, 0.2f), 0.035f - Mathf.Abs(Mathf.Repeat(x * 4 + 0.5f, 1) - 0.5f) / 4));
                 case "flag": return Mathf.Min(Seg(x, y, -0.5f, -0.85f, -0.5f, 0.85f, 0.07f), Poly(x, y, -0.45f, 0.8f, 0.7f, 0.45f, -0.45f, 0.05f));
                 case "reload": return Min(Mathf.Max(Arc(x, y, 0.6f, 0.09f), x > 0.05f && y > 0.1f ? 0.2f : -1), Poly(x, y, 0.02f, 0.95f, 0.5f, 0.6f, 0.02f, 0.25f));
+                case "pointer": return Poly(x, y, -0.6f, 0.7f, 0.9f, 0, -0.6f, -0.7f);
                 case "swap": return Min(Seg(x, y, -0.6f, 0.3f, 0.35f, 0.3f, 0.09f), Poly(x, y, 0.3f, 0.65f, 0.8f, 0.3f, 0.3f, -0.05f), Seg(x, y, 0.6f, -0.35f, -0.35f, -0.35f, 0.09f), Poly(x, y, -0.3f, 0f, -0.3f, -0.7f, -0.8f, -0.35f));
                 case "bullet": return Mathf.Min(Mathf.Max(Box(x, y + 0.1f, 0.26f, 0.45f), 0.03f - Mathf.Abs(y + 0.35f)), Mathf.Max(Len(x * 1.25f, (y - 0.32f) * 0.62f) - 0.32f, 0.3f - y));
                 case "health": return Mathf.Min(Box(x, y, 0.24f, 0.72f), Box(x, y, 0.72f, 0.24f));

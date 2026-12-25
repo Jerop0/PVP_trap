@@ -568,7 +568,7 @@ namespace RuneTrap
         {
             bool frozen = Frozen;
             if (!frozen) clock -= Time.deltaTime;
-            if (!Screens.HasPopup && InFight && View.Fixed.x == 0) input.Read(duel); else if (Screens.HasPopup) input.Reset();
+            if (!Screens.HasPopup && InFight && View.Fixed.x == 0) input.Read(duel); else { input.Layout(); if (Screens.HasPopup) input.Reset(); }
             if (state == State.Countdown && clock <= 0) state = State.Fight;
             if (state == State.Fight && !frozen) Advance();
             if (duel == null) return;
@@ -664,7 +664,7 @@ namespace RuneTrap
                 round = info.Round;
                 foreach (Fighter f in duel.Fighters) Show(f).Snap(f);
                 rig.Jump(Hero, Vector3.zero, Far());
-                hud.Banner("Round " + round, info.Score[0] + " : " + info.Score[1], Ui.Gold, 2);
+                hud.Banner(Words.T("Round") + " " + round, info.Score[0] + " : " + info.Score[1], Ui.Gold, 2);
             }
             if (!duel.Over || state == State.Ending) return;
             state = State.Ending;
@@ -904,7 +904,7 @@ namespace RuneTrap
 
             Progress p = Profile.Hero;
             var o = new Screens.BattleOutcome { Good = won || m.Rule == Rule.Showdown && place <= 3, Info = info, Duel = duel, Bots = bots, Points = points, LevelBefore = p.Level, XpFrom = Share(p) };
-            o.Title = left ? "You left" : m.Rule == Rule.Showdown ? (place == 1 ? "Last one standing" : "Place " + place) : won ? "Victory" : score > 0 ? "Draw" : "Defeat";
+            o.Title = left ? "You left" : m.Rule == Rule.Showdown ? (place == 1 ? "Last one standing" : Words.T("Place") + " " + place) : won ? "Victory" : score > 0 ? "Draw" : "Defeat";
             Reward r = left ? new Reward() : Profile.FinishBattle(m, score, place, rank, me, duel.Time, league);
             if (!left) Profile.Count(me, 0);
             if (people) { if (won) Profile.PvpWins++; else if (score == 0) Profile.PvpLosses++; }
@@ -1036,6 +1036,11 @@ namespace RuneTrap
             for (int i = 0; i < seconds * 30 && duel != null && !duel.Over; i++) { host.Step(null); AfterTick(); }
             // A picture with a living hero says more.
             for (int i = 0; i < 300 && duel != null && !duel.Over && (!duel.Fighters[0].Alive || Nearest(11) == null); i++) { host.Step(null); AfterTick(); }
+            // The effects of a minute that passed in no time are gone again.
+            fx.Clear();
+            fx.Sync(duel);
+            counted = 0;
+            hud.Banner("", "", Ui.Gold, 0);
             rig.Jump(Hero, Lean(), Far());
         }
 
@@ -1062,7 +1067,7 @@ namespace RuneTrap
                 bool seen = false;
                 foreach (DuelEvent e in duel.Events) if (wanted != Effect.None && e.Effect == wanted && (e.Type == Core.EventType.Cast || e.Type == Core.EventType.Blast)) seen = true;
                 AfterTick();
-                if (seen || wanted == Effect.None && i > 150) return true;
+                if (seen || wanted == Effect.None && i > 150) { if (wanted == Effect.None) { fx.Clear(); fx.Sync(duel); hud.Banner("", "", Ui.Gold, 0); } return true; }
             }
             return false;
         }

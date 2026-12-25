@@ -50,7 +50,7 @@ namespace RuneTrap
             Progress p = P.Hero;
             Power w = P.TotalPower();
             var f = new Fighter { Progress = p, Gear = w };
-            RectTransform r = Ui.At(Ui.Box(body, new Color(0.06f, 0.09f, 0.15f, 0.8f), Color.clear), 0, 0, 16, -16, 400, 262);
+            RectTransform r = Ui.At(Ui.Box(body, new Color(0.06f, 0.09f, 0.15f, 0.93f), Color.clear), 0, 0, 16, -16, 400, 262);
             Ui.Put(Ui.Label(r, c.Name + ", level " + p.Level, 21, Ui.Text, TextAnchor.MiddleLeft, true), 18, 8, 240, 28);
             Ui.Put(Ui.Label(r, p.Level >= Progress.MaxLevel ? "Highest level" : p.Xp + " / " + p.XpForNext + " XP", 17, Ui.Dim, TextAnchor.MiddleRight), 200, 8, 182, 28);
             Ui.Meter xp = Ui.Bar(r, Ui.Gold); Ui.Put(xp.Root, 16, 40, 368, 12); xp.Set(p.Level >= Progress.MaxLevel ? 1 : p.Xp / (float)p.XpForNext, true);
@@ -138,7 +138,7 @@ namespace RuneTrap
             bool worn = P.IsWorn(bagPick), fits = Items.Fits(info, P.Class, P.Hero.Level);
             Ui.Put(Ui.Label(d, info.Name + (it.Plus > 0 ? " +" + it.Plus : ""), 22, Look.Rgb(Items.RarityColor[(int)info.Rarity]), TextAnchor.MiddleLeft, true), 16, 8, 304, 30);
             Ui.Put(Ui.Label(d, info.Rarity + " " + info.Slot.ToString().ToLowerInvariant() + ", level " + info.Level, 17, fits ? Ui.Dim : Ui.Bad), 16, 36, 304, 24);
-            Ui.Put(Ui.Label(d, Gives(it.Stats), 19, Ui.Text, TextAnchor.UpperLeft), 16, 66, 304, 50);
+            Ui.Put(Ui.Label(d, Gives(it.Stats) + (info.Slot == ItemSlot.Weapon ? " for every gun, and the look of your Runeblade" : ""), 19, Ui.Text, TextAnchor.UpperLeft), 16, 66, 304, 50);
             Item? other = P.WornIn(info.Slot);
             if (!worn && other.HasValue)
             {

@@ -135,6 +135,7 @@ namespace RuneTrap
         public Mesh Build(string name)
         {
             var m = new Mesh { name = name, indexFormat = points.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 };
+            if (Look.Linear) for (int i = 0; i < colors.Count; i++) colors[i] = colors[i].linear;       // Unity converts material colours, but not these
             m.SetVertices(points); m.SetNormals(normals); m.SetColors(colors); m.SetUVs(0, uvs); m.SetTriangles(tris, 0);
             m.RecalculateBounds();
             return m;

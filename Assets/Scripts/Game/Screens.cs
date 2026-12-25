@@ -220,7 +220,7 @@ namespace RuneTrap
         void Create(RectTransform all)
         {
             Ui.At(Ui.Title(body, "Choose your vocation", 34, Ui.Gold), 0, 1, 24, 16, 560, 46);
-            Ui.At(Ui.Label(body, "Your hero keeps this vocation for good.", 19, Ui.Dim), 0, 1, 26, 60, 460, 26);
+            Ui.At(Ui.Label(Ui.At(Ui.Box(body, new Color(0.06f, 0.09f, 0.15f, 0.93f), Color.clear, false), 0, 1, 22, 64, 370, 34), "Your hero keeps this vocation for good.", 19, Ui.Dim, TextAnchor.MiddleCenter), 0.5f, 0.5f, 0, 0, 360, 32);
             for (int i = 0; i < 4; i++)
             {
                 ClassInfo k = Classes.All[i];
@@ -300,7 +300,7 @@ namespace RuneTrap
 
             ClassInfo c = Classes.Get(P.Class);
             Progress h = P.Hero;
-            RectTransform me = Ui.At(Ui.Box(body, new Color(0.06f, 0.09f, 0.15f, 0.82f), Color.clear), 0, 1, 14, 12, 372, 88);
+            RectTransform me = Ui.At(Ui.Box(body, new Color(0.06f, 0.09f, 0.15f, 0.93f), Color.clear), 0, 1, 14, 12, 372, 88);
             Cosmetic frame = Cosmetics.Get(P.Wears[(int)CosmeticKind.Frame]);
             RectTransform face = Ui.Put(Ui.Spell(me, c.Name, Effects.ColorOf(c.Abilities[0].Effect)), 10, 10, 68, 68);
             Ui.Fill(Ui.Image(face, Art.Hoop, Look.Rgb(frame.Tint)), -4, -4, -4, -4);
@@ -358,7 +358,7 @@ namespace RuneTrap
         // The three tasks of the day, always in sight.
         void Today()
         {
-            RectTransform t = Ui.At(Ui.Box(body, new Color(0.06f, 0.09f, 0.15f, 0.8f), Color.clear), 0, 1, 14, 112, 330, 128);
+            RectTransform t = Ui.At(Ui.Box(body, new Color(0.06f, 0.09f, 0.15f, 0.93f), Color.clear), 0, 1, 14, 112, 330, 128);
             ui.Press(t.GetComponent<Image>(), () => Open(Page.Quests));
             Ui.Put(Ui.Label(t, "Today", 18, Ui.Gold, TextAnchor.MiddleLeft, true), 16, 6, 200, 24);
             for (int i = 0; i < 3; i++)

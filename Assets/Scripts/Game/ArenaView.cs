@@ -94,9 +94,9 @@ namespace RuneTrap
             RenderSettings.fogEndDistance = mood.Far * (saved ? 1.25f : 1);
 
             Material ground = Look.Lit(Color.white, Art.Ground(mood.Ground));
-            ground.mainTextureScale = Vector2.one * (mood.Ground == 1 ? 0.13f : 0.16f);
+            ground.mainTextureScale = Vector2.one * (mood.Ground == 1 ? 0.09f : 0.16f);
             ground.SetColor("_RimColor", Color.clear);
-            if (mood.Ground == 1) ground.SetColor("_Emission", new Color(0.25f, 0.12f, 0.08f));
+            if (mood.Ground == 1) ground.SetColor("_Emission", new Color(0.32f, 0.14f, 0.08f));
             if (arena.Boxed) { BuildMap(ground); SetRing(arena.Radius); return; }
             var floor = new MeshBuilder();
             floor.Disc(Vector3.zero, 34, 48);
@@ -207,7 +207,7 @@ namespace RuneTrap
                         break;
                     case Region.Ember: b.Color = new Color(0.23f, 0.18f, 0.19f) * b.Rand(0.8f, 1.2f); b.Rock(new Vector3(0, 0.2f, 0), new Vector3(2.2f, back ? b.Rand(1.6f, 4.5f) : 0.8f, 1.8f)); break;
                     case Region.Frost:
-                        b.Color = new Color(0.85f, 0.92f, 1f); b.Rock(new Vector3(0, 0, 0), new Vector3(2.6f, back ? b.Rand(1f, 2f) : 0.7f, 2f), 0.12f);
+                        b.Color = new Color(0.7f, 0.8f, 0.92f); b.Rock(new Vector3(0, 0, 0), new Vector3(2.6f, back ? b.Rand(1f, 2f) : 0.7f, 2f), 0.12f);
                         if (back && i % 3 == 0) { b.Color = new Color(0.62f, 0.84f, 1f); b.Crystal(Vector3.zero, b.Rand(2.4f, 4.6f), 0.55f, new Vector3(b.Rand(-0.6f, 0.6f), 0, 0.4f)); }
                         break;
                     case Region.Rot:
@@ -242,7 +242,7 @@ namespace RuneTrap
             {
                 case Region.Crypt: b.Color = new Color(0.25f, 0.29f, 0.4f); b.Box(new Vector3(0, 2, 0), new Vector3(3.2f, 4, 3.2f)); b.Tube(new Vector3(0, 4, 0), 2.4f, 2.5f, 0, 4); break;
                 case Region.Ember: b.Color = new Color(0.2f, 0.13f, 0.13f); b.Tube(Vector3.zero, b.Rand(6, 12), 4.5f, 1.1f, 7, 0.15f); break;
-                case Region.Frost: b.Color = new Color(0.75f, 0.86f, 1f); b.Tube(Vector3.zero, b.Rand(6, 13), 5, 0, 6, 0.15f); break;
+                case Region.Frost: b.Color = new Color(0.5f, 0.6f, 0.76f); b.Tube(Vector3.zero, b.Rand(6, 13), 5, 0, 6, 0.15f); break;
                 case Region.Rot: b.Color = new Color(0.17f, 0.2f, 0.12f); b.Box(new Vector3(0, 3, 0), new Vector3(2.6f, 6, 2.6f), 0.8f); b.Tube(new Vector3(0, 6, 0), 3, 1.7f, 0, 5); break;
                 default:
                     b.Color = restored ? new Color(0.55f, 0.55f, 0.62f) : new Color(0.33f, 0.27f, 0.36f);
@@ -269,7 +269,7 @@ namespace RuneTrap
             b.Move(p, turn, 1);
             switch (def.Region)
             {
-                case Region.Frost: b.Color = Color.white; b.Rock(Vector3.zero, new Vector3(b.Rand(0.3f, 0.8f), 0.12f, b.Rand(0.3f, 0.7f)), 0.1f); break;
+                case Region.Frost: b.Color = new Color(0.72f, 0.82f, 0.92f); b.Rock(Vector3.zero, new Vector3(b.Rand(0.3f, 0.8f), 0.12f, b.Rand(0.3f, 0.7f)), 0.1f); break;
                 case Region.Ember: b.Color = new Color(0.25f, 0.2f, 0.2f); b.Rock(Vector3.zero, Vector3.one * b.Rand(0.12f, outside ? 0.6f : 0.25f)); break;
                 case Region.Rot:
                     if (i % 4 == 0) { b.Color = new Color(0.75f, 0.45f, 0.6f); b.Tube(Vector3.zero, 0.2f, 0.03f, 0.03f, 4); b.Tube(Vector3.up * 0.18f, 0.1f, 0.13f, 0, 6); }

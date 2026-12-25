@@ -46,7 +46,7 @@ namespace RuneTrap
                 Color tint = m.Rule == Rule.Raid ? Ui.Bad : on ? Ui.Gold : new Color(0.7f, 0.82f, 1f);
                 Ui.At(Ui.Image(c, Art.Glow, new Color(tint.r, tint.g, tint.b, 0.28f)), 1, 1, 6, -6, 150, 150);
                 Ui.At(Ui.Icon(c, ModeIcon(m), tint), 1, 1, -18, 18, 58, 58);
-                Ui.Put(Ui.Title(c, m.Short, 33, on ? Ui.Gold : Ui.Text), 20, 14, w - 96, 46);
+                Ui.Put(Ui.Title(c, m.Short, m.Short.Length > 6 ? 26 : 33, on ? Ui.Gold : Ui.Text), 20, 14, w - 84, 46).horizontalOverflow = HorizontalWrapMode.Overflow;
                 Ui.Put(Ui.Label(c, m.Name, 21, Ui.Text, TextAnchor.MiddleLeft, true), 20, 60, w - 92, 28);
                 Ui.Put(Ui.Label(c, m.Text, 18, Ui.Dim, TextAnchor.UpperLeft), 20, 94, w - 36, 90);
                 if (m.Ladder)
@@ -182,7 +182,7 @@ namespace RuneTrap
             ModeDef m = s != null ? Modes.Get(s.Mode) : null;
             bool queue = s != null && s.State == ServerMatch.Stage.Queue && m != null;
             Ui.Put(Ui.Title(c, queue ? "Looking for players" : "Connecting", 30, Ui.Gold, TextAnchor.MiddleCenter), 20, 24, 600, 46);
-            if (m != null) Ui.Put(Ui.Label(c, m.Short + "   " + m.Name, 22, Ui.Text, TextAnchor.MiddleCenter, true), 20, 72, 600, 32);
+            if (m != null) Ui.Put(Ui.Label(c, Words.T(m.Short) + "   " + Words.T(m.Name), 22, Ui.Text, TextAnchor.MiddleCenter, true), 20, 72, 600, 32);
             if (queue)
             {
                 int people = s.Search["people"].Int, seats = s.Search["seats"].Int;
@@ -204,7 +204,7 @@ namespace RuneTrap
                 Ui.Put(Ui.Label(c, code, 84, Ui.Text, TextAnchor.MiddleCenter, true), 30, 72, 380, 108);
                 Ui.Put(Ui.Label(c, hint, 18, Ui.Dim, TextAnchor.UpperCenter), 30, 184, 380, 70);
             }
-            Ui.Put(Ui.Label(c, m.Short + "  " + m.Name, 24, Ui.Text, TextAnchor.MiddleLeft, true), 30, 268, 380, 34);
+            Ui.Put(Ui.Label(c, Words.T(m.Short) + "  " + Words.T(m.Name), 24, Ui.Text, TextAnchor.MiddleLeft, true), 30, 268, 380, 34);
             Ui.Put(Ui.Label(c, m.Text, 18, Ui.Dim, TextAnchor.UpperLeft), 30, 304, 380, 70);
             RectTransform list = Ui.Put(Ui.Inner(c), 440, 74, 530, 330);
             for (int i = 0; i < names.Count && i < 20; i++)
@@ -241,7 +241,8 @@ namespace RuneTrap
         {
             RectTransform t = Ui.At(Ui.Rect("Kit", body), 0, 1, 16, 78, 340, 46);
             ui.Tabs(t, new[] { "For missions", "For battles" }, arenaKit ? 1 : 0, i => { arenaKit = i == 1; gunPick = -1; Loadout l = arenaKit ? P.Arena : P.Loadout; game.ShowGuns(l.Gun, l.Side); Open(Page.Hero); }, 340, 46);
-            Ui.At(Ui.Label(body, arenaKit ? "Battles: everything is open, everybody is equally strong." : "Missions: your level, your gear, your forged guns.", 17, Ui.Dim), 0, 1, 18, 126, 400, 26);
+            RectTransform hint = Ui.At(Ui.Box(body, new Color(0.06f, 0.09f, 0.15f, 0.93f), Color.clear, false), 0, 1, 16, 130, 400, 32);
+            Ui.Fill(Ui.Label(hint, arenaKit ? "Everything is open, everybody is equally strong." : "Your level, your gear, your forged guns.", 17, Ui.Dim, TextAnchor.MiddleCenter), 10, 0, 10, 2);
         }
 
         void HeroGuns(RectTransform c)

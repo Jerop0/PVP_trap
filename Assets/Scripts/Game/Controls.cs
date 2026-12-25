@@ -54,8 +54,8 @@ namespace RuneTrap
             Place(4, 432, 118, 42, s, u, k, left);
             FireRadius = 84 * u * k;
             fireHome = Spot(152, 142, s, u, k, left);
-            SwapPos = Spot(96, 408, s, u, k, left); SwapRadius = 50 * u * k;
-            ReloadPos = Spot(214, 398, s, u, k, left); ReloadRadius = 34 * u * k;
+            SwapPos = Spot(206, 406, s, u, k, left); SwapRadius = 46 * u * k;
+            ReloadPos = Spot(100, 392, s, u, k, left); ReloadRadius = 34 * u * k;
             CancelPos = new Vector2(left ? s.xMin + 330 * u : s.xMax - 330 * u, s.yMin + 470 * u);
             if (!StickOn) StickCentre = StickKnob = new Vector2(left ? s.xMax - 165 * u : s.xMin + 165 * u, s.yMin + 155 * u);
             if (!FireOn) FireCentre = FireKnob = fireHome;

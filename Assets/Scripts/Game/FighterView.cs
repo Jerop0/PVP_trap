@@ -67,7 +67,7 @@ namespace RuneTrap
                 bool person = !info.Monster || info.Brain == Brain.Walker;
                 if (person)
                 {
-                    string[] weapon = info.Monster ? new string[0] : Items.All[Items.IdOf(ItemSlot.Weapon, look.Weapon, info.Id)].Show;
+                    string[] weapon = info.Monster ? new string[0] : info.Id == ClassId.Hunter ? (look.Weapon >= 3 ? new[] { "Knife", "Knife_Offhand" } : new[] { "Knife" }) : Items.All[Items.IdOf(ItemSlot.Weapon, look.Weapon, info.Id)].Show;
                     foreach (MeshRenderer r in model.GetComponentsInChildren<MeshRenderer>(true))
                     {
                         bool held = System.Array.IndexOf(weapon, r.name) >= 0;
@@ -103,8 +103,8 @@ namespace RuneTrap
             float foot = info.Body * 1.5f;
             GameObject shadow = Look.Decal("Shadow", Look.Clear(new Color(0, 0, 0.05f, 0.55f), Art.Soft), Root);
             shadow.transform.localPosition = Vector3.up * 0.03f; shadow.transform.localScale = Vector3.one * (info.Body * 2.1f);
-            ringColor = friend ? new Color(0.3f, 0.65f, 1f, 0.8f) : new Color(1f, 0.3f, 0.25f, 0.8f);
-            ring = Look.Glow(ringColor, Art.RingTex);
+            ringColor = friend ? new Color(0.25f, 0.62f, 1f, 0.95f) : new Color(1f, 0.24f, 0.2f, 0.95f);
+            ring = Look.Clear(ringColor, Art.RingTex);
             GameObject team = Look.Decal("Team", ring, Root);
             team.transform.localPosition = Vector3.up * 0.07f; team.transform.localScale = Vector3.one * foot;
 
@@ -123,7 +123,7 @@ namespace RuneTrap
             silence = Orbit("Silence", new Color(0.75f, 0.45f, 1f), Art.RingTex, 2);
             mark = Sign("Mark", Look.Decal("Mark", Look.Glow(Effects.Leaf, Art.Runes), Root), 0.1f, foot * 1.25f);
             link = Sign("Link", Look.Decal("Link", Look.Glow(Effects.Life, Art.Runes), Root), 0.1f, foot * 1.15f);
-            trapMat = Look.Glow(friend ? new Color(1f, 0.35f, 0.3f) : new Color(1f, 0.85f, 0.35f), Art.Trap);
+            trapMat = Look.Clear(friend ? new Color(1f, 0.35f, 0.3f) : new Color(1f, 0.8f, 0.2f), Art.Trap);
             trap = Sign("Trap", Look.Decal("Trap", trapMat, Root), 0.12f, Mathf.Max(1.25f, foot * 1.75f));
             foreach (GameObject g in new[] { shield, reflect, fortress, frost, stun, silence, mark, link, trap }) g.SetActive(false);
 
@@ -238,11 +238,12 @@ namespace RuneTrap
                 if (Guns.Get(id).Kind == GunKind.Blade) continue;
                 models[i] = GunArt.Get(id);
                 Material m = Look.Lit(skin != null ? Look.Rgb(skin.Tint) : Color.white);
-                Color rim = skin != null && skin.Style == 2 ? Look.Rgb(skin.Tint) * 1.5f : new Color(0.7f, 0.8f, 1f, 1);
+                Color rim = skin != null && skin.Style == 2 ? Look.Rgb(skin.Tint) * 1.5f : new Color(0.55f, 0.65f, 0.85f, 0.6f);
                 m.SetColor("_RimColor", rim);
-                m.SetFloat("_RimPower", skin != null && skin.Style == 2 ? 1.8f : 3);
+                m.SetFloat("_RimPower", skin != null && skin.Style == 2 ? 1.8f : 3.5f);
                 if (skin != null && skin.Style == 2) m.SetColor("_Emission", Look.Rgb(skin.Tint) * 0.22f);
                 guns[i] = Look.Mesh("Gun", models[i].Mesh, m, Root);
+                guns[i].transform.localScale = Vector3.one * 1.2f;
             }
             Take(0);
         }
@@ -393,7 +394,7 @@ namespace RuneTrap
             Quaternion aim = Quaternion.Euler(low * 30 + dip * 65 - loading * 16 - kick * 8, gunYaw - low * 32, loading * 28);
             Quaternion level = Quaternion.Euler(0, gunYaw, 0);
             Vector3 right = level * Vector3.right, ahead = level * Vector3.forward;
-            Vector3 at = chest.position + Vector3.up * ((0.04f - 0.05f * low) * k) + right * ((m.OneHand ? 0.1f : 0.15f) * k) + ahead * ((m.OneHand ? 0.4f : 0.29f) * k - kick * 0.09f);
+            Vector3 at = chest.position + Vector3.up * ((0.04f - 0.05f * low) * k) + right * ((m.OneHand ? 0.1f : 0.15f) * k) + ahead * ((m.OneHand ? 0.38f : 0.23f) * k - kick * 0.09f);
             Transform gun = guns[held].transform;
             if (hold < 1) { at = Vector3.Lerp(hand.position, at, hold); aim = Quaternion.Slerp(hand.rotation * InSlot, aim, hold); }
             gun.position = at;
@@ -512,9 +513,10 @@ namespace RuneTrap
 
         public void Hurt(Vector3 push, float share)
         {
-            flash = 1;
-            recoil = Mathf.Min(1, 0.5f + share * 3);
-            squash = Mathf.Min(1, 0.4f + share * 4);
+            // Many small hits per second: only a strong one lights up the whole body.
+            flash = Mathf.Max(flash, Mathf.Clamp01(0.22f + share * 7));
+            recoil = Mathf.Max(recoil, Mathf.Min(1, 0.15f + share * 6));
+            squash = Mathf.Max(squash, Mathf.Min(1, 0.1f + share * 7));
             hitFrom = push;
             if (share > 0.1f && !Info.Boss && held < 0 && busy <= 0) Act("Hit_A", 0.25f, 1.6f, true);
         }

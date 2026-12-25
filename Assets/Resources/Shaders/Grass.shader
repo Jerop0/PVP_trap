@@ -31,7 +31,7 @@ Shader "RuneTrap/Grass"
                 w.y *= 1 - close * 0.5;
                 o.pos = mul(UNITY_MATRIX_VP, float4(w, 1));
                 half3 light = _LightColor0.rgb * (0.55 + 0.45 * saturate(tall)) + ShadeSH9(half4(0, 1, 0, 1)) * 0.6;
-                o.color = fixed4(v.color.rgb * _Color.rgb * light * lerp(0.45, 1.15, saturate(tall)), 1);
+                o.color = fixed4(v.color.rgb * _Color.rgb * light * lerp(0.55, 1.15, saturate(tall)), 1);
                 UNITY_TRANSFER_FOG(o, o.pos);
                 return o;
             }

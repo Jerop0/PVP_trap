@@ -15,8 +15,8 @@ namespace RuneTrap
         {
             { Region.Court, new Style { Wall = new Color(0.46f, 0.51f, 0.63f), Cap = new Color(0.66f, 0.71f, 0.82f), Trim = new Color(0.45f, 0.78f, 1f, 0), Low = new Color(0.5f, 0.36f, 0.22f), LowTop = new Color(0.68f, 0.5f, 0.3f), Grass = new Color(0.2f, 0.42f, 0.22f), GrassTip = new Color(0.5f, 0.78f, 0.36f), Dark = new Color(0.04f, 0.13f, 0.24f, 0.95f), Hot = new Color(0.35f, 0.7f, 0.95f) } },
             { Region.Crypt, new Style { Wall = new Color(0.36f, 0.42f, 0.54f), Cap = new Color(0.55f, 0.62f, 0.74f), Trim = new Color(0.35f, 0.85f, 1f, 0), Low = new Color(0.4f, 0.42f, 0.5f), LowTop = new Color(0.6f, 0.64f, 0.72f), Grass = new Color(0.14f, 0.32f, 0.32f), GrassTip = new Color(0.4f, 0.72f, 0.66f), Dark = new Color(0.03f, 0.1f, 0.16f, 0.95f), Hot = new Color(0.2f, 0.75f, 0.85f) } },
-            { Region.Ember, new Style { Wall = new Color(0.4f, 0.3f, 0.29f), Cap = new Color(0.62f, 0.48f, 0.42f), Trim = new Color(1f, 0.5f, 0.14f, 0), Low = new Color(0.46f, 0.3f, 0.2f), LowTop = new Color(0.7f, 0.48f, 0.3f), Grass = new Color(0.36f, 0.24f, 0.12f), GrassTip = new Color(0.86f, 0.62f, 0.28f), Dark = new Color(0.4f, 0.05f, 0.01f, 1), Hot = new Color(1f, 0.7f, 0.15f) } },
-            { Region.Frost, new Style { Wall = new Color(0.5f, 0.64f, 0.8f), Cap = new Color(0.9f, 0.96f, 1f), Trim = new Color(0.6f, 0.92f, 1f, 0), Low = new Color(0.55f, 0.72f, 0.86f), LowTop = new Color(0.92f, 0.97f, 1f), Grass = new Color(0.36f, 0.5f, 0.6f), GrassTip = new Color(0.86f, 0.93f, 0.98f), Dark = new Color(0.05f, 0.2f, 0.34f, 0.95f), Hot = new Color(0.6f, 0.88f, 1f) } },
+            { Region.Ember, new Style { Wall = new Color(0.42f, 0.36f, 0.38f), Cap = new Color(0.66f, 0.58f, 0.56f), Trim = new Color(1f, 0.5f, 0.14f, 0), Low = new Color(0.46f, 0.3f, 0.2f), LowTop = new Color(0.7f, 0.48f, 0.3f), Grass = new Color(0.36f, 0.24f, 0.12f), GrassTip = new Color(0.86f, 0.62f, 0.28f), Dark = new Color(0.4f, 0.05f, 0.01f, 1), Hot = new Color(1f, 0.7f, 0.15f) } },
+            { Region.Frost, new Style { Wall = new Color(0.4f, 0.5f, 0.66f), Cap = new Color(0.66f, 0.76f, 0.88f), Trim = new Color(0.6f, 0.92f, 1f, 0), Low = new Color(0.24f, 0.5f, 0.68f), LowTop = new Color(0.38f, 0.68f, 0.84f), Grass = new Color(0.3f, 0.46f, 0.56f), GrassTip = new Color(0.7f, 0.84f, 0.92f), Dark = new Color(0.05f, 0.2f, 0.34f, 0.95f), Hot = new Color(0.6f, 0.88f, 1f) } },
             { Region.Rot, new Style { Wall = new Color(0.36f, 0.35f, 0.25f), Cap = new Color(0.5f, 0.56f, 0.32f), Trim = new Color(0.65f, 1f, 0.35f, 0), Low = new Color(0.36f, 0.28f, 0.18f), LowTop = new Color(0.54f, 0.46f, 0.26f), Grass = new Color(0.24f, 0.32f, 0.1f), GrassTip = new Color(0.66f, 0.74f, 0.26f), Dark = new Color(0.12f, 0.2f, 0.05f, 0.97f), Hot = new Color(0.5f, 0.8f, 0.2f) } },
             { Region.Capital, new Style { Wall = new Color(0.5f, 0.43f, 0.5f), Cap = new Color(0.72f, 0.64f, 0.68f), Trim = new Color(1f, 0.66f, 0.3f, 0), Low = new Color(0.48f, 0.35f, 0.25f), LowTop = new Color(0.7f, 0.52f, 0.36f), Grass = new Color(0.28f, 0.34f, 0.2f), GrassTip = new Color(0.62f, 0.66f, 0.38f), Dark = new Color(0.1f, 0.03f, 0.16f, 0.97f), Hot = new Color(0.7f, 0.4f, 1f) } },
         };
@@ -83,7 +83,7 @@ namespace RuneTrap
             float part = full / parts;
             for (int i = 0; i < parts; i++)
             {
-                float at = -full / 2 + part * (i + 0.5f), h = 1.62f + b.Rand(-0.08f, 0.16f);
+                float at = -full / 2 + part * (i + 0.5f), h = 1.18f + b.Rand(-0.05f, 0.12f);
                 b.Move(new Vector3(k.X + (wide ? at : 0), 0, k.Z + (wide ? 0 : at)), wide ? 0 : 90);
                 float shade = b.Rand(0.9f, 1.08f);
                 b.Color = Tint(st.Wall, 0.72f); b.Box(new Vector3(0, 0.13f, 0), new Vector3(part, 0.26f, thick));
@@ -92,9 +92,10 @@ namespace RuneTrap
                 if (i % 2 == 0 && parts > 1 || parts == 1)
                 {
                     b.Color = st.Trim;
-                    foreach (float side in new[] { -1f, 1f }) b.Box(new Vector3(0, 0.95f, side * (thick / 2 - 0.035f)), new Vector3(part * 0.34f, 0.07f, 0.05f));
+                    foreach (float side in new[] { -1f, 1f }) b.Box(new Vector3(0, 0.72f, side * (thick / 2 - 0.035f)), new Vector3(part * 0.34f, 0.07f, 0.05f));
                 }
-                if (def.Region == Region.Frost) { b.Color = Color.white; b.Rock(new Vector3(b.Rand(-0.2f, 0.2f), h + 0.1f, 0), new Vector3(part * 0.95f, 0.34f, thick * 0.92f), 0.1f); }
+                b.Color = Tint(st.Cap, shade * 0.86f); b.Box(new Vector3(0, h + 0.12f, 0), new Vector3(part - 0.36f, 0.04f, thick - 0.36f));
+                if (def.Region == Region.Frost && i % 2 == 0) { b.Color = new Color(0.8f, 0.88f, 0.96f); b.Rock(new Vector3(b.Rand(-0.2f, 0.2f), h + 0.1f, 0), new Vector3(part * 0.9f, 0.28f, thick * 0.86f), 0.12f); }
                 else if (def.Region == Region.Rot && i % 2 == 1) { b.Color = Tint(st.GrassTip, 0.8f); b.Rock(new Vector3(b.Rand(-0.3f, 0.3f), h + 0.06f, b.Rand(-0.2f, 0.2f)), new Vector3(0.8f, 0.26f, 0.7f), 0.2f); }
             }
         }
@@ -156,7 +157,7 @@ namespace RuneTrap
                 float h = low ? 0.55f : 2.3f + b.Rand(-0.25f, 0.5f);
                 b.Color = Tint(st.Wall, b.Rand(0.62f, 0.76f)); b.Box(new Vector3(0, h / 2, 0), new Vector3(3.02f, h, 1.4f));
                 b.Color = Tint(st.Cap, 0.72f); b.Box(new Vector3(0, h + 0.07f, 0), new Vector3(3.02f, 0.16f, 1.5f), 0.96f);
-                if (def.Region == Region.Frost) { b.Color = Color.white; b.Rock(new Vector3(0, h + 0.12f, 0), new Vector3(3, 0.5f, 1.4f), 0.1f); }
+                if (def.Region == Region.Frost) { b.Color = new Color(0.72f, 0.8f, 0.9f); b.Rock(new Vector3(0, h + 0.12f, 0), new Vector3(3, 0.5f, 1.4f), 0.1f); }
             };
             for (float x = -hx + 1.5f; x < hx + 1.4f; x += 3) { piece(new Vector3(x, 0, hz + 0.75f), 0, false); piece(new Vector3(x, 0, -hz - 0.75f), 0, true); }
             for (float z = -hz + 1.5f; z < hz + 1.4f; z += 3) { bool low = z < -hz + 6; piece(new Vector3(hx + 0.75f, 0, z), 90, low); piece(new Vector3(-hx - 0.75f, 0, z), 90, low); }

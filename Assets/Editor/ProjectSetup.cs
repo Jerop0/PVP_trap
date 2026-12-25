@@ -38,6 +38,8 @@ public static class ProjectSetup
     public static void Prepare()
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) return;
+        // All colours are chosen for linear light. Never leave this to the default of the Unity version.
+        if (PlayerSettings.colorSpace != ColorSpace.Linear) PlayerSettings.colorSpace = ColorSpace.Linear;
         // If a model was imported before ModelRules was ready, import it again.
         foreach (string guid in AssetDatabase.FindAssets("t:Model", new[] { "Assets/Resources/Models" }))
         {
