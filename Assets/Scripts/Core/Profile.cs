@@ -3,693 +3,243 @@ using System.Collections.Generic;
 
 namespace RuneTrap.Core
 {
-    // Lifetime counters. Quests and achievements read them. Only add at the end.
-    public enum Stat { Missions, Kills, Spells, Duels, Bosses, Stars, Upgrades, Damage, Healing, Hunts, Battles, Traps, Takedowns, Guns }
+    // Saved numbers: only add at the end.
+    public enum Stat { Matches, Wins, Kills, Deaths, Assists, Headshots, KnifeKills, NadeKills, SniperKills, PistolKills, Damage, Captures, Bombs, BestStreak, Drills, Bought }
 
-    public class Achievement
+    // What one match (or one training drill) brought.
+    public class Tally
     {
-        public string Name, Text;
+        public int Kills, Deaths, Assists, Headshots, Knife, Nade, Sniper, Pistol, Damage, Captures, Bombs, Streak, Points;
+        public float Seconds;
+        public static Tally Of(Soldier s, float seconds) { return new Tally { Kills = s.Kills, Deaths = s.Deaths, Assists = s.Assists, Headshots = s.HeadKills, Knife = s.KnifeKills, Nade = s.NadeKills, Sniper = s.SniperKills, Pistol = s.PistolKills, Damage = (int)s.Dealt, Captures = s.Captures, Bombs = s.Plants + s.Defuses, Streak = s.BestStreak, Points = s.Points, Seconds = seconds }; }
+    }
+
+    public class Reward { public int Gold, Xp, LevelBefore, LevelAfter; public bool DoubleXp, DoubleGold, FirstWin; public readonly List<string> News = new List<string>(); }
+
+    // EDIT the two lists below to change the tasks. Order is saved: only add at the end.
+    public class Goal
+    {
         public Stat Stat;
-        public int Need, Gold, Cosmetic = -1;
-        public Achievement(string name, string text, Stat stat, int need, int gold, int cosmetic = -1) { Name = name; Text = text; Stat = stat; Need = need; Gold = gold; Cosmetic = cosmetic; }
+        public int Amount, Gold, Xp, Item = -1;         // Item: a cosmetic
+        public string Text, Icon;
+        public Goal(string text, string icon, Stat stat, int amount, int gold, int xp = 0, int item = -1) { Text = text; Icon = icon; Stat = stat; Amount = amount; Gold = gold; Xp = xp; Item = item; }
 
-        // Saved by position: only add at the end.
-        public static readonly Achievement[] All =
+        public static readonly Goal[] Daily =
         {
-            new Achievement("First Blood", "Defeat 10 enemies", Stat.Kills, 10, 60),
-            new Achievement("Grave Digger", "Defeat 200 enemies", Stat.Kills, 200, 400),
-            new Achievement("Army of One", "Defeat 1000 enemies", Stat.Kills, 1000, 1500),
-            new Achievement("On the Road", "Win 5 missions", Stat.Missions, 5, 100),
-            new Achievement("Veteran", "Win 50 missions", Stat.Missions, 50, 800),
-            new Achievement("Rune Scholar", "Cast 300 spells", Stat.Spells, 300, 250),
-            new Achievement("Archmage", "Cast 3000 spells", Stat.Spells, 3000, 1200),
-            new Achievement("Bell Breaker", "Beat 5 bosses", Stat.Bosses, 5, 300),
-            new Achievement("Boss Breaker", "Beat 25 bosses", Stat.Bosses, 25, 1000, 72),
-            new Achievement("Duelist", "Win 25 one against one battles", Stat.Duels, 25, 800, 73),
-            new Achievement("Star Gazer", "Earn 30 stars", Stat.Stars, 30, 500),
-            new Achievement("Constellation", "Earn all 90 stars", Stat.Stars, 90, 3000),
-            new Achievement("Blacksmith's Friend", "Upgrade guns or equipment 20 times", Stat.Upgrades, 20, 400),
-            new Achievement("Two Sides", "Spring 25 rune traps", Stat.Traps, 25, 250),
-            new Achievement("Trap Setter", "Spring 250 rune traps", Stat.Traps, 250, 1200, 75),
-            new Achievement("Team Player", "Win 10 battles", Stat.Battles, 10, 300),
-            new Achievement("Warlord", "Win 100 battles", Stat.Battles, 100, 2000, 76),
-            new Achievement("Gunslinger", "Take down 100 rivals", Stat.Takedowns, 100, 400),
-            new Achievement("Storm of Lead", "Take down 1000 rivals", Stat.Takedowns, 1000, 2000),
-            new Achievement("Armoury", "Own every gun", Stat.Guns, 11, 1500, 86),
+            new Goal("Kill 10 players", "skull", Stat.Kills, 10, 120, 80), new Goal("Win 1 match", "trophy", Stat.Wins, 1, 120, 80), new Goal("Play 3 matches", "swords", Stat.Matches, 3, 100, 100), new Goal("5 headshots", "headshot", Stat.Headshots, 5, 140, 80), new Goal("2 knife kills", "knife", Stat.KnifeKills, 2, 160, 80),
+            new Goal("Help with 8 kills", "team", Stat.Assists, 8, 100, 80), new Goal("Deal 1500 damage", "damage", Stat.Damage, 1500, 110, 80), new Goal("3 pistol kills", "pistol", Stat.PistolKills, 3, 140, 80), new Goal("2 grenade kills", "grenade", Stat.NadeKills, 2, 150, 80), new Goal("4 sniper kills", "sniper", Stat.SniperKills, 4, 140, 80), new Goal("Finish 2 training drills", "target", Stat.Drills, 2, 80, 60), new Goal("Capture 3 places", "flag", Stat.Captures, 3, 120, 80),
+        };
+        public static readonly Goal[] Weekly =
+        {
+            new Goal("Kill 100 players", "skull", Stat.Kills, 100, 800, 500), new Goal("Win 10 matches", "trophy", Stat.Wins, 10, 900, 500), new Goal("40 headshots", "headshot", Stat.Headshots, 40, 800, 500), new Goal("Play 25 matches", "swords", Stat.Matches, 25, 700, 500), new Goal("12 knife kills", "knife", Stat.KnifeKills, 12, 900, 500), new Goal("Deal 15000 damage", "damage", Stat.Damage, 15000, 800, 500), new Goal("Plant or defuse 6 bombs", "bomb", Stat.Bombs, 6, 900, 500),
+        };
+        public static readonly Goal[] Career =
+        {
+            new Goal("First kill", "skull", Stat.Kills, 1, 100), new Goal("50 kills", "skull", Stat.Kills, 50, 400), new Goal("500 kills", "skull", Stat.Kills, 500, 2000, 0, 154), new Goal("5000 kills", "skull", Stat.Kills, 5000, 10000),
+            new Goal("250 headshots", "headshot", Stat.Headshots, 250, 1500, 0, 151), new Goal("50 knife kills", "knife", Stat.KnifeKills, 50, 1500, 0, 152), new Goal("50 grenade kills", "grenade", Stat.NadeKills, 50, 1500, 0, 153), new Goal("100 sniper kills", "sniper", Stat.SniperKills, 100, 1500),
+            new Goal("Win 10 matches", "trophy", Stat.Wins, 10, 600), new Goal("Win 100 matches", "trophy", Stat.Wins, 100, 4000, 0, 155), new Goal("10 kills in one life", "crown", Stat.BestStreak, 10, 1500, 0, 156), new Goal("Own 12 weapons", "rifle", Stat.Bought, 12, 1000), new Goal("Finish 20 training drills", "target", Stat.Drills, 20, 600),
         };
     }
 
-    public class Quest
-    {
-        public string Text;
-        public Stat Stat;
-        public int Need, Gold, Dust;
-        public Quest(string text, Stat stat, int need, int gold, int dust) { Text = text; Stat = stat; Need = need; Gold = gold; Dust = dust; }
-
-        static readonly Quest[] Daily =
-        {
-            new Quest("Win 2 missions", Stat.Missions, 2, 60, 1), new Quest("Win a battle", Stat.Battles, 1, 60, 1), new Quest("Spring 5 rune traps", Stat.Traps, 5, 60, 1),
-            new Quest("Defeat 15 enemies", Stat.Kills, 15, 50, 1), new Quest("Take down 10 rivals", Stat.Takedowns, 10, 60, 1), new Quest("Cast 30 spells", Stat.Spells, 30, 40, 1),
-            new Quest("Beat a boss", Stat.Bosses, 1, 80, 2), new Quest("Win a duel", Stat.Duels, 1, 60, 1), new Quest("Upgrade a gun or an item", Stat.Upgrades, 1, 40, 1),
-        };
-        static readonly Quest[] Weekly =
-        {
-            new Quest("Win 12 missions", Stat.Missions, 12, 300, 5), new Quest("Win 8 battles", Stat.Battles, 8, 350, 6), new Quest("Beat 5 bosses", Stat.Bosses, 5, 350, 6), new Quest("Spring 40 rune traps", Stat.Traps, 40, 300, 5),
-            new Quest("Defeat 100 enemies", Stat.Kills, 100, 300, 5), new Quest("Take down 60 rivals", Stat.Takedowns, 60, 300, 5), new Quest("Win 5 duels", Stat.Duels, 5, 300, 5),
-        };
-
-        // The same for every player on the same day (or week). Three daily, two weekly.
-        public static Quest Get(int slot, int day)
-        {
-            return slot < 3 ? Daily[(day * 5 + slot * 3 + day / 9 % 3) % Daily.Length] : Weekly[(day / 7 + (slot - 3) * 2) % Weekly.Length];
-        }
-        public const int Count = 5;
-    }
-
-    public class Reward
-    {
-        public int Gold, Xp, Iron, Dust, Threads, Levels, NewStars;
-        public Item? Item;
-        public bool FirstClear, Trophy;
-        public int Rating, Change;          // bot league
-    }
-
-    // Everything the player owns. No Unity here, so it can be tested and checked by a server.
+    // Everything the player owns. No Unity here, so it can be tested and checked by the server.
     public class Profile
     {
-        public const int Version = 4, MaxItems = 60;
-        public readonly Progress[] Heroes = { new Progress(), new Progress(), new Progress(), new Progress() };
-        public int Vocation { get; private set; } = -1;
-        public ClassId Class { get { return (ClassId)Math.Max(0, Vocation); } }
-        public Progress Hero { get { return Heroes[Math.Max(0, Vocation)]; } }
-        public int BuildMask;
-        public readonly int[] Stars = new int[Missions.All.Length];
-        public int Gold, Iron, Dust, Threads, MissionsDone, Trophies, HuntBest, PvpWins, PvpLosses;
-        public Loadout Loadout = Loadout.Starter;
-        public Loadout Arena = Loadout.Starter;          // for equal duels, where every spell is open to everybody
-        public readonly int[] Ranks = new int[7];
-        public int Talent1, Talent2, Focus;             // 0 = not chosen, 1 or 2
-        public readonly List<Item> Bag = new List<Item>();
-        public readonly int[] Worn = new int[Items.Slots];              // place in the bag + 1, 0 = nothing
+        public const int Version = 5, MaxLevel = 60;
+        public int Gold = 500, Level = 1, Xp;
+        public int Man = Men.Starter, Title = 150, Dance = 140;
+        public readonly int[] Arms = (int[])Weapons.Starter.Clone();
         public readonly HashSet<int> Owned = new HashSet<int>();        // cosmetics
-        public readonly int[] Wears = new int[Looks];                   // cosmetic id per kind
-        const int Looks = 8;
-        public readonly int[] Stats = new int[14];
-        readonly int[] guns = new int[Guns.All.Length];                 // 0 = not owned, otherwise rank + 1
-        public readonly int[] League = new int[Modes.All.Length], LeagueWins = new int[Modes.All.Length], LeagueGames = new int[Modes.All.Length];      // against bots, per mode
-        public int Claimed;                                             // achievements, one bit each
-        public int QuestDay = -1, LoginDay = -1, LoginStreak, WinDay = -1;
-        public readonly int[] QuestStart = new int[Quest.Count];        // the counter when the quest began
-        public int QuestClaimed;                                        // bits
-        public int IntroSeen;
+        readonly bool[] men = new bool[40], weapons = new bool[80];
+        public readonly int[] Outfits = new int[40], Skins = new int[80];      // per soldier, per weapon
+        public readonly int[] Stats = new int[Enum.GetValues(typeof(Stat)).Length];
+        public int XpBoost, GoldBoost;                                  // matches that still count double
+        public readonly int[] Best = new int[8];                        // training drills
+        // tasks
+        public int Day, Week, LoginDay, LoginStreak, WinDay, DailyDone, WeeklyDone, CareerDone;
+        public readonly int[] DayStart = new int[3], WeekStart = new int[3];
+        public bool Started;                                            // a name was chosen
 
         public Profile()
         {
-            for (int i = 0; i < Looks; i++) Wears[i] = Cosmetics.Default((CosmeticKind)i).Id;
-            for (int i = 0; i < League.Length; i++) League[i] = Scoring.StartRating;
-            StarterGuns();
+            foreach (Man m in Men.All) if (m.Price == 0) men[m.Id] = true;
+            foreach (Weapon w in Weapons.All) if (w.Price == 0) weapons[w.Id] = true;
+            foreach (Cosmetic c in Cosmetics.All) if (c.Free) Owned.Add(c.Id);
+            for (int i = 0; i < Outfits.Length; i++) Outfits[i] = 100;
+            for (int i = 0; i < Skins.Length; i++) Skins[i] = 120;
         }
 
-        // Once and for good. There is no other way to set a vocation.
-        public bool Choose(ClassId id)
+        public int XpForNext { get { return 200 + 90 * Level; } }
+        public bool OwnsMan(int id) { return id >= 0 && id < men.Length && men[id]; }
+        public bool OwnsWeapon(int id) { return id >= 0 && id < weapons.Length && weapons[id]; }
+        public int WeaponCount { get { int n = 0; foreach (Weapon w in Weapons.All) if (weapons[w.Id]) n++; return n; } }
+
+        public PlayerInfo Info(string name)
         {
-            if (Vocation != -1 || (uint)id >= 4) return false;
-            Vocation = (int)id;
-            StarterGear();
+            return new PlayerInfo { Name = name, Man = Man, Outfit = Outfits[Man], Title = Title, Dance = Dance, Level = Level, Arms = (int[])Arms.Clone(), Skins = new[] { Skins[Arms[0]], Skins[Arms[1]], Skins[Arms[2]] } };
+        }
+
+        // ---------------- buying and wearing ----------------
+
+        public string WhyNot(int gold, int level) { return Level < level ? "Level " + level + " needed" : Gold < gold ? "Not enough gold" : ""; }
+
+        public bool BuyMan(int id) { Man m = Men.Get(id); if (m == null || men[id] || WhyNot(m.Price, m.Level) != "") return false; Gold -= m.Price; men[id] = true; return true; }
+        public bool UseMan(int id) { if (!OwnsMan(id)) return false; Man = id; return true; }
+        public bool BuyWeapon(int id) { Weapon w = Weapons.Get(id); if (w == null || weapons[id] || WhyNot(w.Price, w.Level) != "") return false; Gold -= w.Price; weapons[id] = true; Stats[(int)Stat.Bought] = WeaponCount; return true; }
+        public bool Take(int id) { Weapon w = Weapons.Get(id); if (w == null || !weapons[id]) return false; Arms[w.Slot] = id; return true; }
+        public bool Buy(int cosmetic) { Cosmetic c = Cosmetics.Get(cosmetic); if (c == null || c.Gold <= 0 || Owned.Contains(cosmetic) || Gold < c.Gold) return false; Gold -= c.Gold; Owned.Add(cosmetic); return true; }
+        public bool WearOutfit(int man, int id) { Cosmetic c = Cosmetics.Get(id); if (c == null || c.Kind != CosmeticKind.Outfit || !Owned.Contains(id)) return false; Outfits[man] = id; return true; }
+        public bool Paint(int weapon, int id) { Cosmetic c = Cosmetics.Get(id); if (c == null || c.Kind != CosmeticKind.Skin || !Owned.Contains(id)) return false; Skins[weapon] = id; return true; }
+        public bool Wear(int id)
+        {
+            Cosmetic c = Cosmetics.Get(id);
+            if (c == null || !Owned.Contains(id)) return false;
+            if (c.Kind == CosmeticKind.Title) Title = id; else if (c.Kind == CosmeticKind.Dance) Dance = id; else return false;
             return true;
         }
+        // Boosts for gold. Real money never buys strength or progress.
+        public const int BoostPrice = 250, BoostMatches = 3;
+        public bool BuyBoost(bool xp) { if (Gold < BoostPrice) return false; Gold -= BoostPrice; if (xp) XpBoost += BoostMatches; else GoldBoost += BoostMatches; return true; }
 
-        void StarterGear()
+        // ---------------- after a match ----------------
+
+        // score: 1 won, 0.5 draw, 0 lost.
+        public Reward Finish(ModeDef mode, double score, Tally t, bool left, int today)
         {
-            if (Bag.Count > 0) return;
-            Bag.Add(new Item(Items.IdOf(ItemSlot.Weapon, 0, Class), 0));
-            Bag.Add(new Item(Items.IdOf(ItemSlot.Armor, 0, Class), 0));
-            Worn[(int)ItemSlot.Weapon] = 1;
-            Worn[(int)ItemSlot.Armor] = 2;
-        }
-
-        // ---------------- campaign ----------------
-
-        public bool Open(int n)
-        {
-            if (n < 0 || n >= Stars.Length) return false;
-            if (Stars[n] != 0 || n == 0) return true;
-            int slot = n % 6;
-            if (slot == 2 && Stars[n + 1] != 0) return true;        // whoever is further down the road may take the side path too
-            return Stars[n - (slot == 3 || slot == 5 ? 2 : 1)] != 0;
-        }
-
-        public int Next
-        {
-            get
+            var r = new Reward { LevelBefore = Level };
+            Count(t);
+            Stats[(int)Stat.Matches]++;
+            bool won = score > 0.9 && !left;
+            if (won) Stats[(int)Stat.Wins]++;
+            if (!left)
             {
-                // The road goes on after the furthest win. Gaps that an old save left behind come last.
-                int far = Stars.Length - 1;
-                while (far > 0 && Stars[far] == 0) far--;
-                for (int i = 0; i < Stars.Length; i++)
-                {
-                    int n = (far + i) % Stars.Length;
-                    if (!Missions.All[n].Side && Stars[n] == 0 && Open(n)) return n;
-                }
-                return Stars.Length - 1;
-            }
-        }
-
-        public int StarCount { get { int sum = 0; foreach (int v in Stars) sum += Count(v); return sum; } }
-        public static int Count(int v) { return (v & 1) + ((v >> 1) & 1) + ((v >> 2) & 1); }
-        public bool Restored(int chapter) { return Stars[chapter * 6 + 5] != 0; }       // the region is saved
-        public bool Finished { get { return Stars[Stars.Length - 1] != 0; } }
-        public int TrophyCount { get { int n = 0; for (int i = 0; i < Monsters.Bosses.Length; i++) if ((Trophies & (1 << i)) != 0) n++; return n; } }
-
-        // Pays one mission. stars = Encounter.Stars(). A replay pays half; stars are never taken away.
-        public Reward FinishMission(int index, int stars, int lootGold = 0)
-        {
-            var r = new Reward();
-            if (!Open(index)) return r;
-            Mission m = Missions.All[index];
-            bool won = (stars & 1) != 0;
-            r.FirstClear = won && Stars[index] == 0;
-            int before = StarCount;
-            if (won) { Stars[index] |= stars & 7; MissionsDone++; Stats[(int)Stat.Missions]++; }
-            r.NewStars = StarCount - before;
-            Stats[(int)Stat.Stars] = StarCount;
-            r.Gold = (won ? (r.FirstClear ? m.Gold : m.Gold / 2) + lootGold : 8) + 100 * (StarCount / 12 - before / 12);
-            r.Xp = won ? m.Xp : 12 + 2 * index;
-            if (won)
-            {
-                r.Iron = r.FirstClear ? m.Iron * 2 : m.Iron;
-                r.Dust = r.FirstClear ? m.Dust * 2 : m.Dust;
-                r.Threads = r.FirstClear ? m.Threads : 0;
-                if (m.Boss >= 0)
-                {
-                    Stats[(int)Stat.Bosses]++;
-                    r.Trophy = (Trophies & (1 << m.Boss)) == 0;
-                    Trophies |= 1 << m.Boss;
-                    if (r.FirstClear) r.Item = GiveItem(new Item(Items.IdOf(m.Boss % 2 == 0 ? ItemSlot.Relic : ItemSlot.Ring, Math.Min(5, m.Boss + 1), Class), 0));
-                }
-                if (Finished) { Owned.Add(7); Owned.Add(71); }
+                float length = Num.Clamp(t.Seconds / 300, 0.2f, 1.5f);
+                r.Gold = (int)((won ? 90 : 55) * length) + t.Kills * 4 + t.Headshots * 2 + t.Bombs * 10 + t.Captures * 5;
+                r.Xp = (int)((won ? 120 : 75) * length) + t.Kills * 9 + t.Assists * 4 + t.Points / 25;
+                if (won && WinDay != today) { WinDay = today; r.FirstWin = true; r.Gold += 100; }
+                if (XpBoost > 0) { XpBoost--; r.Xp *= 2; r.DoubleXp = true; }
+                if (GoldBoost > 0) { GoldBoost--; r.Gold *= 2; r.DoubleGold = true; }
             }
             Pay(r);
             return r;
+        }
+
+        void Count(Tally t)
+        {
+            Action<Stat, int> add = (s, n) => Stats[(int)s] += Math.Max(0, n);
+            add(Stat.Kills, t.Kills); add(Stat.Deaths, t.Deaths); add(Stat.Assists, t.Assists); add(Stat.Headshots, t.Headshots); add(Stat.KnifeKills, t.Knife); add(Stat.NadeKills, t.Nade); add(Stat.SniperKills, t.Sniper); add(Stat.PistolKills, t.Pistol); add(Stat.Damage, t.Damage); add(Stat.Captures, t.Captures); add(Stat.Bombs, t.Bombs);
+            Stats[(int)Stat.BestStreak] = Math.Max(Stats[(int)Stat.BestStreak], t.Streak);
         }
 
         public void Pay(Reward r)
         {
-            Gold += r.Gold; Iron += r.Iron; Dust += r.Dust; Threads += r.Threads;
-            r.Levels += Hero.AddXp(r.Xp);
+            r.LevelBefore = Level;
+            Gold += r.Gold;
+            if (Level < MaxLevel) Xp += r.Xp;
+            while (Level < MaxLevel && Xp >= XpForNext) { Xp -= XpForNext; Level++; Gold += 50 + 10 * Level; foreach (Weapon w in Weapons.All) if (w.Level == Level) r.News.Add(w.Name); foreach (Man m in Men.All) if (m.Level == Level) r.News.Add(m.Name); }
+            r.LevelAfter = Level;
         }
 
-        // ---------------- equipment ----------------
-
-        Item? GiveItem(Item i)
+        // A finished drill. Better results pay once a day only a little, so nobody has to farm.
+        public Reward FinishDrill(int drill, int points)
         {
-            if (Bag.Count >= MaxItems) { Iron += Items.SalvageIron(i); return null; }
-            Bag.Add(i);
-            return i;
-        }
-
-        public Item? WornIn(ItemSlot s) { int i = Worn[(int)s] - 1; return i >= 0 && i < Bag.Count ? Bag[i] : (Item?)null; }
-        public bool IsWorn(int bag) { return Array.IndexOf(Worn, bag + 1) >= 0; }
-
-        public bool Wear(int bag)
-        {
-            if (Vocation < 0 || bag < 0 || bag >= Bag.Count) return false;
-            ItemDef d = Bag[bag].Info;
-            if (!Items.Fits(d, Class, Hero.Level)) return false;
-            Worn[(int)d.Slot] = bag + 1;
-            return true;
-        }
-
-        bool Take(int gold, int iron = 0, int dust = 0)
-        {
-            if (Gold < gold || Iron < iron || Dust < dust) return false;
-            Gold -= gold; Iron -= iron; Dust -= dust;
-            return true;
-        }
-
-        // craft = pay with iron and a third of the gold.
-        public bool Buy(int def, bool craft)
-        {
-            if (Vocation < 0 || def < 0 || def >= Items.All.Length || Bag.Count >= MaxItems) return false;
-            ItemDef d = Items.All[def];
-            if (!Items.Fits(d, Class, Hero.Level) || !(craft ? Take(Items.CraftGold(d), Items.CraftIron(d)) : Take(d.Price))) return false;
-            Bag.Add(new Item(def, 0));
-            return true;
-        }
-
-        public bool Upgrade(int bag)
-        {
-            if (bag < 0 || bag >= Bag.Count) return false;
-            Item i = Bag[bag];
-            if (i.Plus >= Items.MaxPlus || !Take(Items.UpgradeGold(i), Items.UpgradeIron(i))) return false;
-            i.Plus++;
-            Bag[bag] = i;
-            Stats[(int)Stat.Upgrades]++;
-            return true;
-        }
-
-        public bool Salvage(int bag)
-        {
-            if (bag < 0 || bag >= Bag.Count || IsWorn(bag)) return false;
-            Iron += Items.SalvageIron(Bag[bag]);
-            Bag.RemoveAt(bag);
-            for (int s = 0; s < Worn.Length; s++) if (Worn[s] > bag + 1) Worn[s]--;
-            return true;
-        }
-
-        // ---------------- guns ----------------
-
-        void StarterGuns()
-        {
-            foreach (GunDef g in Guns.All) if (g.Price == 0 && guns[g.Id] == 0) guns[g.Id] = 1;
-            CountGuns();
-        }
-        void CountGuns() { int n = 0; foreach (int g in guns) if (g > 0) n++; Stats[(int)Stat.Guns] = n; }
-
-        public bool OwnsGun(int id) { return id >= 0 && id < guns.Length && guns[id] > 0; }
-        public int GunRank(int id) { return OwnsGun(id) ? guns[id] - 1 : 0; }
-
-        public bool BuyGun(int id)
-        {
-            if (Vocation < 0 || id < 0 || id >= guns.Length || guns[id] > 0) return false;
-            GunDef g = Guns.All[id];
-            if (Hero.Level < g.Level || !Take(g.Price)) return false;
-            guns[id] = 1;
-            CountGuns();
-            return true;
-        }
-
-        public bool ForgeGun(int id)
-        {
-            if (Vocation < 0 || !OwnsGun(id)) return false;
-            int rank = GunRank(id);
-            if (rank >= Guns.MaxRank || !Take(Guns.RankGold(rank), Guns.RankIron(rank))) return false;
-            guns[id]++;
-            Stats[(int)Stat.Upgrades]++;
-            return true;
-        }
-
-        // Light weapons go into the second hand by themselves.
-        public bool EquipGun(int id)
-        {
-            if (Vocation < 0 || !OwnsGun(id)) return false;
-            Loadout = Guns.All[id].Side ? Loadout.Arm(Loadout.Gun, id) : Loadout.Arm(id, Loadout.Side);
-            return true;
-        }
-
-        // In the arena every gun is open to everybody.
-        public bool EquipArenaGun(int id)
-        {
-            if (Vocation < 0 || id < 0 || id >= Guns.All.Length) return false;
-            Arena = Guns.All[id].Side ? Arena.Arm(Arena.Gun, id) : Arena.Arm(id, Arena.Side);
-            return true;
-        }
-
-        // ---------------- battles ----------------
-
-        // How good the bots are that somebody with this rating meets, 0 to 1.
-        public static float BotSkill(int rating) { return Math.Max(0.05f, Math.Min(1f, (rating - 800) / 1200f)); }
-
-        // Pays one battle. score: 1 won, 0.5 draw, 0 lost. place: showdown only, 1 = last one standing. rank: 0 = most points of the own team.
-        // league: against bots, moves the bot league. Online battles are rated by the server.
-        public Reward FinishBattle(ModeDef mode, double score, int place, int rank, Fighter me, float seconds, bool league)
-        {
-            var r = new Reward { Rating = League[mode.Id] };
-            bool won = score > 0.9;
-            float length = Math.Max(0.3f, Math.Min(1.7f, seconds / 150f));
-            int level = Math.Min(40, Hero.Level);
-            r.Gold = (int)(((won ? 70 : score > 0.4 ? 50 : 35) + 4 * level) * length);
-            r.Xp = (int)(((won ? 60 : score > 0.4 ? 45 : 34) + 9 * level) * length);
-            r.Iron = won ? 1 + (int)(length * 2) : 1;
-            r.Dust = won ? 1 : 0;
-            Stats[(int)Stat.Takedowns] += me.Kills;
-            Stats[(int)Stat.Traps] += me.Traps;
-            if (won)
-            {
-                Stats[(int)Stat.Battles]++;
-                if (mode.Rule == Rule.Rounds) Stats[(int)Stat.Duels]++;
-                if (mode.Rule == Rule.Raid) { Stats[(int)Stat.Bosses]++; r.Dust += 2; r.Iron += 3; }
-            }
-            if (league && mode.Ladder) Rate(mode, score, place, rank, r);
+            var r = new Reward();
+            Stats[(int)Stat.Drills]++;
+            bool best = points > Best[drill];
+            r.Gold = best ? 40 : 10; r.Xp = best ? 50 : 20;
+            if (best) Best[drill] = points;
             Pay(r);
             return r;
         }
 
-        // Walking away from a battle against bots: rated like the worst defeat, and no pay.
-        public Reward LeaveBattle(ModeDef mode)
+        // ---------------- tasks ----------------
+
+        public static int[] Picked(int number, int count, int length)
         {
-            var r = new Reward { Rating = League[mode.Id] };
-            if (mode.Ladder) Rate(mode, 0, Places.Length, mode.Size, r);
+            var r = new int[count];
+            for (int i = 0; i < count; i++) { int n = (int)(Num.Mix((uint)number, (uint)(i * 77 + 5)) % (uint)length); while (Array.IndexOf(r, n, 0, i) >= 0) n = (n + 1) % length; r[i] = n; }
+            return r;
+        }
+        public Goal DailyGoal(int i) { return Goal.Daily[Picked(Day, 3, Goal.Daily.Length)[i]]; }
+        public Goal WeeklyGoal(int i) { return Goal.Weekly[Picked(Week + 5000, 3, Goal.Weekly.Length)[i]]; }
+
+        public void NewDay(int today)
+        {
+            if (today != Day) { Day = today; DailyDone = 0; for (int i = 0; i < 3; i++) DayStart[i] = Stats[(int)DailyGoal(i).Stat]; }
+            int week = (today + 3) / 7;
+            if (week != Week) { Week = week; WeeklyDone = 0; for (int i = 0; i < 3; i++) WeekStart[i] = Stats[(int)WeeklyGoal(i).Stat]; }
+        }
+        // list: 0 daily, 1 weekly, 2 career
+        public Goal GoalOf(int list, int i) { return list == 0 ? DailyGoal(i) : list == 1 ? WeeklyGoal(i) : Goal.Career[i]; }
+        public int Progress(int list, int i) { Goal g = GoalOf(list, i); return Math.Min(g.Amount, Stats[(int)g.Stat] - (list == 0 ? DayStart[i] : list == 1 ? WeekStart[i] : 0)); }
+        public bool Claimed(int list, int i) { return ((list == 0 ? DailyDone : list == 1 ? WeeklyDone : CareerDone) & 1 << i) != 0; }
+        public bool Ready(int list, int i) { return !Claimed(list, i) && Progress(list, i) >= GoalOf(list, i).Amount; }
+        public Reward Claim(int list, int i)
+        {
+            if (!Ready(list, i)) return null;
+            if (list == 0) DailyDone |= 1 << i; else if (list == 1) WeeklyDone |= 1 << i; else CareerDone |= 1 << i;
+            Goal g = GoalOf(list, i);
+            var r = new Reward { Gold = g.Gold, Xp = g.Xp };
+            if (g.Item >= 0) { Owned.Add(g.Item); r.News.Add(Cosmetics.Get(g.Item).Name); if (g.Item == 155) Owned.Add(131); }
+            Pay(r);
+            return r;
+        }
+        public int ReadyCount { get { int n = CanLogin(Day) ? 1 : 0; for (int i = 0; i < 3; i++) { if (Ready(0, i)) n++; if (Ready(1, i)) n++; } for (int i = 0; i < Goal.Career.Length; i++) if (Ready(2, i)) n++; return n; } }
+
+        public static readonly int[] LoginGold = { 50, 75, 100, 125, 150, 200, 400 };
+        public bool CanLogin(int today) { return LoginDay != today; }
+        public int LoginStep(int today) { return LoginDay == today - 1 ? LoginStreak % 7 : LoginDay == today ? (LoginStreak + 6) % 7 : 0; }
+        public Reward Login(int today)
+        {
+            if (!CanLogin(today)) return null;
+            int step = LoginStep(today);
+            LoginStreak = step + 1; LoginDay = today;
+            var r = new Reward { Gold = LoginGold[step] };
+            if (step == 3) XpBoost++; if (step == 6) { XpBoost++; GoldBoost++; }
+            Pay(r);
             return r;
         }
 
-        static readonly int[] Places = { 30, 20, 11, 4, -4, -10, -16, -20 };
-        void Rate(ModeDef mode, double score, int place, int rank, Reward r)
-        {
-            LeagueGames[mode.Id]++;
-            if (score > 0.9) LeagueWins[mode.Id]++;
-            int change;
-            if (mode.Rule == Rule.Showdown) change = Places[Math.Max(1, Math.Min(Places.Length, place)) - 1];
-            else
-            {
-                // Bots are always as strong as the rating says, so winning half of the battles keeps it where it is. In a big team the own part counts too.
-                change = Scoring.Elo(1000, 1000, score);
-                if (mode.Size >= 3) change += 4 - 8 * Math.Min(mode.Size - 1, Math.Max(0, rank)) / (mode.Size - 1);
-            }
-            int before = League[mode.Id];
-            League[mode.Id] = Math.Max(0, before + change);
-            r.Rating = League[mode.Id];
-            r.Change = r.Rating - before;
-        }
-
-        // ---------------- skills ----------------
-
-        public bool Equip(int slot, int ability)
-        {
-            if (Vocation < 0 || slot < 0 || slot > 2) return false;
-            ClassInfo c = Classes.Get(Class);
-            if (ability < 0 || ability >= c.Abilities.Length || c.Abilities[ability].Unlock > Hero.Level) return false;
-            Loadout = Loadout.With(slot, ability);
-            return true;
-        }
-
-        public bool EquipArena(int slot, int ability)
-        {
-            if (Vocation < 0 || slot < 0 || slot > 2) return false;
-            Loadout l = Arena.With(slot, ability);
-            if (ability < 0 || !l.Legal(Classes.Get(Class), NetConfig.DuelLevel)) return false;
-            Arena = l;
-            return true;
-        }
-
-        public bool ArenaPassive(int n) { if (Vocation < 0 || n < 0 || n > 2) return false; Arena.Passive = n; return true; }
-
-        public bool ChoosePassive(int n)
-        {
-            if (Vocation < 0 || Hero.Level < Classes.PassiveLevel || n < 0 || n > 2) return false;
-            Loadout.Passive = n;
-            return true;
-        }
-
-        // tier 0, 1: talents. tier 2: focus. Free to change between fights.
-        public bool ChooseTalent(int tier, int choice)
-        {
-            int need = tier == 0 ? Classes.TalentLevel : tier == 1 ? Classes.Talent2Level : Classes.FocusLevel;
-            if (Vocation < 0 || Hero.Level < need || choice < 1 || choice > 2) return false;
-            if (tier == 0) Talent1 = choice; else if (tier == 1) Talent2 = choice; else Focus = choice;
-            return true;
-        }
-
-        public static int RankDust(int rank) { return 2 * (rank + 1); }
-        public static int RankGold(int rank) { return 60 * (rank + 1); }
-        public bool Train(int ability)
-        {
-            if (Vocation < 0 || ability < 0 || ability > 6 || Ranks[ability] >= Classes.MaxRank) return false;
-            Ability a = ability == 6 ? Classes.Get(Class).Ultimate : Classes.Get(Class).Abilities[ability];
-            if (a.Unlock > Hero.Level || !Take(RankGold(Ranks[ability]), 0, RankDust(Ranks[ability]))) return false;
-            Ranks[ability]++;
-            return true;
-        }
-
-        // Gear, talents, mastery and 3% for every boss trophy. Used in missions and boss hunt only.
-        public Power TotalPower()
-        {
-            float t = 0.03f * TrophyCount;
-            Power p = new Power(1 + t, 1 + t).Plus(Classes.TalentPower(Talent1, Talent2, Focus)).Plus(Classes.MasteryPower(Hero.Level));
-            for (int s = 0; s < Items.Slots; s++) { Item? i = WornIn((ItemSlot)s); if (i.HasValue) p = p.Plus(i.Value.Stats); }
-            return p.Capped();
-        }
-
-        public Build MissionBuild()
-        {
-            var b = new Build { Class = Classes.Get(Class), Progress = Hero, Gear = TotalPower(), Loadout = Loadout.Legal(Classes.Get(Class), Hero.Level) ? Loadout : Loadout.Starter };
-            b.GunRank = GunRank(b.Loadout.Gun);
-            b.SideRank = GunRank(b.Loadout.Side);
-            Array.Copy(Ranks, b.Ranks, 7);
-            return b;
-        }
-
-        // Level 10, no gear. A spell above level 10 does not exist, so everybody can use all of theirs.
-        public Build FairBuild() { return Build.Fair(Class, FairLoadout); }
-        Loadout FairLoadout { get { return Arena.Legal(Classes.Get(Class), NetConfig.DuelLevel) ? Arena : Loadout.Starter; } }
-
-        // ---------------- looks ----------------
-
-        public bool OwnsLook(int id)
-        {
-            Cosmetic c = Cosmetics.Get(id);
-            return c != null && (Owned.Contains(id) || Cosmetics.Default(c.Kind) == c);
-        }
-
-        // Rune prices are paid on the server only, so this refuses them.
-        public bool BuyLook(int id)
-        {
-            Cosmetic c = Cosmetics.Get(id);
-            if (c == null || OwnsLook(id) || c.Gold <= 0 || !Take(c.Gold)) return false;
-            Owned.Add(id);
-            return true;
-        }
-
-        // Cosmetic fragments: a slow free way to every gold look.
-        public const int ThreadsPerLook = 20;
-        public bool WeaveLook(int id)
-        {
-            Cosmetic c = Cosmetics.Get(id);
-            if (c == null || OwnsLook(id) || c.Gold <= 0 || Threads < ThreadsPerLook) return false;
-            Threads -= ThreadsPerLook;
-            Owned.Add(id);
-            return true;
-        }
-
-        public bool WearLook(int id)
-        {
-            if (!OwnsLook(id)) return false;
-            Wears[(int)Cosmetics.Get(id).Kind] = id;
-            return true;
-        }
-
-        public PlayerInfo Info(string name)
-        {
-            Item? w = WornIn(ItemSlot.Weapon);
-            return new PlayerInfo
-            {
-                Class = Class, Weapon = w.HasValue ? (int)w.Value.Info.Rarity : 0, Outfit = Wears[0], Wings = Wears[1], Aura = Wears[2], Spells = Wears[5], Title = Wears[6], Skin = Wears[7],
-                Level = Hero.Level, Loadout = FairLoadout, Name = name
-            };
-        }
-
-        // ---------------- coming back ----------------
-
-        // Call with the number of days since 1970 (UTC).
-        public void NewDay(int day)
-        {
-            if (day <= QuestDay) return;        // turning the clock back gives nothing
-            bool week = QuestDay < 0 || day / 7 != QuestDay / 7;
-            QuestDay = day;
-            for (int i = 0; i < Quest.Count; i++)
-            {
-                if (i >= 3 && !week) continue;
-                QuestStart[i] = Stats[(int)Quest.Get(i, day).Stat];
-                QuestClaimed &= ~(1 << i);
-            }
-        }
-
-        public int QuestDone(int slot) { Quest q = Quest.Get(slot, Math.Max(0, QuestDay)); return Math.Max(0, Math.Min(q.Need, Stats[(int)q.Stat] - QuestStart[slot])); }
-        public bool ClaimQuest(int slot)
-        {
-            if (slot < 0 || slot >= Quest.Count || QuestDay < 0 || (QuestClaimed & (1 << slot)) != 0) return false;
-            Quest q = Quest.Get(slot, QuestDay);
-            if (QuestDone(slot) < q.Need) return false;
-            QuestClaimed |= 1 << slot;
-            Gold += q.Gold; Dust += q.Dust;
-            return true;
-        }
-
-        public static readonly int[] LoginGold = { 40, 60, 80, 100, 120, 150, 300 };
-        public bool CanLogin { get { return QuestDay > LoginDay; } }
-        public int ClaimLogin()
-        {
-            if (!CanLogin) return 0;
-            LoginStreak = QuestDay == LoginDay + 1 ? LoginStreak + 1 : 0;
-            LoginDay = QuestDay;
-            int gold = LoginGold[LoginStreak % 7];
-            Gold += gold;
-            if (LoginStreak % 7 == 6) Threads += 3;
-            return gold;
-        }
-
-        // The first win of the day in any mode.
-        public int FirstWin()
-        {
-            if (QuestDay <= WinDay) return 0;
-            WinDay = QuestDay;
-            Gold += 75;
-            return 75;
-        }
-
-        public bool CanClaim(int a) { return (Claimed & (1 << a)) == 0 && Stats[(int)Achievement.All[a].Stat] >= Achievement.All[a].Need; }
-        public bool ClaimAchievement(int a)
-        {
-            if (a < 0 || a >= Achievement.All.Length || !CanClaim(a)) return false;
-            Claimed |= 1 << a;
-            Gold += Achievement.All[a].Gold;
-            if (Achievement.All[a].Cosmetic >= 0) Owned.Add(Achievement.All[a].Cosmetic);
-            return true;
-        }
-
-        // Adds what happened in one fight to the lifetime counters.
-        public void Count(Fighter me, int kills)
-        {
-            Stats[(int)Stat.Kills] += kills;
-            Stats[(int)Stat.Spells] += me.SpellCasts;
-            Stats[(int)Stat.Damage] += (int)me.Dealt;
-            Stats[(int)Stat.Healing] += (int)me.Healed;
-            Hero.Train((me.WeaponHits + 5) / 6, me.SpellCasts);         // guns hit far more often than the old weapons did
-        }
-
         // ---------------- saving ----------------
-        // A save is a list of names and whole numbers. The same list is stored on the phone and in the cloud.
-
-        public void Load(Func<string, int, int> get)
-        {
-            int id = get("rt.hero", -1);
-            Vocation = id >= 0 && id < 4 ? id : -1;
-            BuildMask = get("rt.skills", 0) & 7;
-            Gold = Math.Max(0, get("gold", 0)); MissionsDone = get("missions", 0); Trophies = get("trophies", 0); HuntBest = get("hunt", 0);
-            PvpWins = get("pvpw", 0); PvpLosses = get("pvpl", 0);
-            LoadStars(get);
-            for (int c = 0; c < 4; c++)
-            {
-                string k = "c" + c + ".";
-                Progress p = Heroes[c];
-                p.Level = Clamp(get(k + "level", 1), 1, Progress.MaxLevel); p.Xp = Math.Max(0, get(k + "xp", 0));
-                p.WeaponSkill = Clamp(get(k + "ws", Progress.StartSkill), Progress.StartSkill, Progress.MaxSkill); p.WeaponTries = Math.Max(0, get(k + "wt", 0));
-                p.MagicSkill = Clamp(get(k + "ms", Progress.StartSkill), Progress.StartSkill, Progress.MaxSkill); p.MagicTries = Math.Max(0, get(k + "mt", 0));
-            }
-
-            Bag.Clear();
-            Owned.Clear();
-            Array.Clear(Worn, 0, Worn.Length);
-            for (int i = 0; i < Looks; i++) Wears[i] = Cosmetics.Default((CosmeticKind)i).Id;
-            for (int i = 0; i < guns.Length; i++) guns[i] = Clamp(get("gun." + i, 0), 0, Guns.MaxRank + 1);
-            for (int i = 0; i < League.Length; i++) { League[i] = Clamp(get("lg." + i, Scoring.StartRating), 0, 9999); LeagueWins[i] = Math.Max(0, get("lw." + i, 0)); LeagueGames[i] = Math.Max(0, get("ln." + i, 0)); }
-            StarterGuns();
-            if (get("rt.v", 0) < 3) { MigrateGear(get); return; }
-
-            Iron = Math.Max(0, get("iron", 0)); Dust = Math.Max(0, get("dust", 0)); Threads = Math.Max(0, get("threads", 0));
-            Loadout = new Loadout { A = get("lo.a", 0), B = get("lo.b", 1), C = get("lo.c", 2), Passive = get("lo.p", -1) }.Arm(Hand("lo.g", Guns.Warden, get), Hand("lo.s", Guns.Sidewinder, get));
-            if (Vocation >= 0 && !Loadout.Legal(Classes.Get(Class), Hero.Level)) Loadout = Loadout.Starter;
-            Arena = new Loadout { A = get("la.a", 0), B = get("la.b", 1), C = get("la.c", 2), Passive = get("la.p", -1) }.Arm(get("la.g", Guns.Warden), get("la.s", Guns.Sidewinder));
-            if (Vocation >= 0 && !Arena.Legal(Classes.Get(Class), NetConfig.DuelLevel)) Arena = Loadout.Starter;
-            for (int i = 0; i < 7; i++) Ranks[i] = Clamp(get("rank." + i, 0), 0, Classes.MaxRank);
-            Talent1 = Hero.Level >= Classes.TalentLevel ? Clamp(get("tal.1", 0), 0, 2) : 0;
-            Talent2 = Hero.Level >= Classes.Talent2Level ? Clamp(get("tal.2", 0), 0, 2) : 0;
-            Focus = Hero.Level >= Classes.FocusLevel ? Clamp(get("tal.3", 0), 0, 2) : 0;
-            for (int i = 0, n = Math.Min(MaxItems, get("bag.n", 0)); i < n; i++) { Item it; if (Item.TryUnpack(get("bag." + i, -1), out it)) Bag.Add(it); }
-            for (int s = 0; s < Items.Slots; s++)
-            {
-                int w = get("eq." + s, 0);
-                if (w > 0 && w <= Bag.Count && (int)Bag[w - 1].Info.Slot == s && Items.Fits(Bag[w - 1].Info, Class, Progress.MaxLevel)) Worn[s] = w;
-            }
-            foreach (Cosmetic c in Cosmetics.All) if (get("cos." + c.Id, 0) == 1) Owned.Add(c.Id);
-            for (int i = 0; i < Looks; i++) { int w = get("cw." + i, -1); Cosmetic c = Cosmetics.Get(w); if (c != null && (int)c.Kind == i && OwnsLook(w)) Wears[i] = w; }
-            for (int i = 0; i < Stats.Length; i++) Stats[i] = Math.Max(0, get("st." + i, 0));
-            Claimed = get("ach", 0); QuestDay = get("q.day", -1); LoginDay = get("q.login", -1); LoginStreak = Math.Max(0, get("q.streak", 0)); WinDay = get("q.win", -1); QuestClaimed = get("q.done", 0);
-            for (int i = 0; i < Quest.Count; i++) QuestStart[i] = get("q." + i, 0);
-            // The list of quests has changed with the guns: today's quests start counting now.
-            if (get("rt.v", 0) < 4 && QuestDay >= 0) for (int i = 0; i < Quest.Count; i++) QuestStart[i] = Stats[(int)Quest.Get(i, QuestDay).Stat];
-            CountGuns();
-            IntroSeen = get("intro", 0);
-            if (Vocation >= 0) StarterGear();
-        }
-
-        // A gun of the mission loadout must be owned.
-        int Hand(string key, int start, Func<string, int, int> get) { int id = get(key, start); return OwnsGun(id) && Guns.All[id].Side == Guns.All[start].Side ? id : start; }
-
-        void LoadStars(Func<string, int, int> get)
-        {
-            Array.Clear(Stars, 0, Stars.Length);
-            if (get("rt.map", 0) != 0) { for (int n = 0; n < Stars.Length; n++) Stars[n] = get("rt.star." + n, 0) & 7; return; }
-            // First version: twelve missions in a row, four chapters of three. Every old win is one star on one mission:
-            // the first of the chapter, the one before the boss (so the boss stays open), and the boss.
-            for (int i = 0; i < Math.Min(12, MissionsDone); i++) Stars[i / 3 * 6 + (i % 3 == 0 ? 0 : i % 3 == 1 ? 3 : 5)] = 1;
-        }
-
-        // Older saves had three weapons, three armours and five outfits per class. Nothing is lost and nothing is given twice:
-        // the old entries stay in the save, and "rt.v" says that they were already converted.
-        void MigrateGear(Func<string, int, int> get)
-        {
-            for (int c = 0; c < 4; c++)
-                for (int i = 1; i < 5; i++) if ((get("c" + c + ".own2", 0) & (1 << i)) != 0) Owned.Add(i);
-            Array.Clear(Stats, 0, Stats.Length);        // loading the same old save again must not count its wins again
-            Stats[(int)Stat.Stars] = StarCount;
-            Stats[(int)Stat.Duels] = PvpWins;
-            Stats[(int)Stat.Bosses] = TrophyCount;
-            for (int n = 0; n < Stars.Length; n++) if (Stars[n] != 0) Stats[(int)Stat.Missions]++;
-            if (Vocation >= 0) ConvertGear(get);
-        }
-
-        void ConvertGear(Func<string, int, int> get)
-        {
-            string k = "c" + Vocation + ".";
-            for (int row = 0; row < 2; row++)
-            {
-                ItemSlot slot = row == 0 ? ItemSlot.Weapon : ItemSlot.Armor;
-                int own = get(k + "own" + row, 0) | 1, worn = get(k + "worn" + row, 0);
-                for (int i = 0; i < 3; i++)
-                {
-                    if ((own & (1 << i)) == 0) continue;
-                    Bag.Add(new Item(Items.IdOf(slot, i, Class), 0));
-                    if (i == worn || i == 0) Worn[(int)slot] = Bag.Count;       // old gear had no level limit, so keep it on
-                }
-            }
-            int look = get(k + "worn2", 0);
-            if (OwnsLook(look)) Wears[0] = look;
-        }
-
-        // A player who had progress in several classes picks one hero; that class keeps its own gear.
-        public bool ChooseFromOldSave(ClassId id, Func<string, int, int> get)
-        {
-            if (Vocation != -1 || (uint)id >= 4) return false;
-            Vocation = (int)id;
-            if (get("rt.v", 0) < 3) ConvertGear(get);
-            StarterGear();
-            return true;
-        }
 
         public void Save(Action<string, int> set)
         {
-            for (int n = 0; n < Stars.Length; n++) set("rt.star." + n, Stars[n]);
-            set("rt.map", 1); set("rt.hero", Vocation); set("rt.skills", BuildMask);
-            set("gold", Gold); set("missions", MissionsDone); set("trophies", Trophies); set("hunt", HuntBest);
-            set("pvpw", PvpWins); set("pvpl", PvpLosses);
-            for (int c = 0; c < 4; c++)
-            {
-                string k = "c" + c + ".";
-                Progress p = Heroes[c];
-                set(k + "level", p.Level); set(k + "xp", p.Xp);
-                set(k + "ws", p.WeaponSkill); set(k + "wt", p.WeaponTries);
-                set(k + "ms", p.MagicSkill); set(k + "mt", p.MagicTries);
-            }
-            if (Vocation < 0) return;       // old gear is converted when a hero is chosen, so do not mark it as done yet
-            set("rt.v", Version);
-            set("iron", Iron); set("dust", Dust); set("threads", Threads);
-            set("lo.a", Loadout.A); set("lo.b", Loadout.B); set("lo.c", Loadout.C); set("lo.p", Loadout.Passive);
-            set("la.a", Arena.A); set("la.b", Arena.B); set("la.c", Arena.C); set("la.p", Arena.Passive);
-            set("lo.g", Loadout.Gun); set("lo.s", Loadout.Side); set("la.g", Arena.Gun); set("la.s", Arena.Side);
-            for (int i = 0; i < guns.Length; i++) set("gun." + i, guns[i]);
-            for (int i = 0; i < League.Length; i++) { set("lg." + i, League[i]); set("lw." + i, LeagueWins[i]); set("ln." + i, LeagueGames[i]); }
-            for (int i = 0; i < 7; i++) set("rank." + i, Ranks[i]);
-            for (int i = 0; i < Looks; i++) set("cw." + i, Wears[i]);
-            set("tal.1", Talent1); set("tal.2", Talent2); set("tal.3", Focus);
-            set("bag.n", Bag.Count);
-            for (int i = 0; i < Bag.Count; i++) set("bag." + i, Bag[i].Pack());
-            for (int s = 0; s < Items.Slots; s++) set("eq." + s, Worn[s]);
-            foreach (Cosmetic c in Cosmetics.All) set("cos." + c.Id, Owned.Contains(c.Id) ? 1 : 0);
-            for (int i = 0; i < Stats.Length; i++) set("st." + i, Stats[i]);
-            set("ach", Claimed); set("q.day", QuestDay); set("q.login", LoginDay); set("q.streak", LoginStreak); set("q.win", WinDay); set("q.done", QuestClaimed);
-            for (int i = 0; i < Quest.Count; i++) set("q." + i, QuestStart[i]);
-            set("intro", IntroSeen);
+            set("rt.v", Version); set("gold", Gold); set("lvl", Level); set("xp", Xp); set("man", Man); set("title", Title); set("dance", Dance); set("started", Started ? 1 : 0);
+            for (int i = 0; i < 4; i++) set("arm." + i, Arms[i]);
+            foreach (Man m in Men.All) { set("m." + m.Id, men[m.Id] ? 1 : 0); set("mo." + m.Id, Outfits[m.Id]); }
+            foreach (Weapon w in Weapons.All) { set("w." + w.Id, weapons[w.Id] ? 1 : 0); set("ws." + w.Id, Skins[w.Id]); }
+            foreach (Cosmetic c in Cosmetics.All) if (!c.Free) set("cos." + c.Id, Owned.Contains(c.Id) ? 1 : 0);
+            for (int i = 0; i < Stats.Length; i++) set("s." + i, Stats[i]);
+            for (int i = 0; i < Best.Length; i++) set("best." + i, Best[i]);
+            set("bx", XpBoost); set("bg", GoldBoost); set("day", Day); set("week", Week); set("login", LoginDay); set("streak", LoginStreak); set("win", WinDay); set("dd", DailyDone); set("wd", WeeklyDone); set("cd", CareerDone);
+            for (int i = 0; i < 3; i++) { set("ds." + i, DayStart[i]); set("wk." + i, WeekStart[i]); }
+        }
+
+        public void Load(Func<string, int, int> get)
+        {
+            if (get("rt.v", 0) < Version) { FromOld(get); return; }
+            Gold = Math.Max(0, get("gold", Gold)); Level = Clamp(get("lvl", 1), 1, MaxLevel); Xp = Math.Max(0, get("xp", 0)); Started = get("started", 0) == 1;
+            foreach (Man m in Men.All) { men[m.Id] = m.Price == 0 || get("m." + m.Id, 0) == 1; Outfits[m.Id] = Cosmetics.Fix(get("mo." + m.Id, 100), CosmeticKind.Outfit); }
+            foreach (Weapon w in Weapons.All) { weapons[w.Id] = w.Price == 0 || get("w." + w.Id, 0) == 1; Skins[w.Id] = Cosmetics.Fix(get("ws." + w.Id, 120), CosmeticKind.Skin); }
+            Owned.Clear();
+            foreach (Cosmetic c in Cosmetics.All) if (c.Free || get("cos." + c.Id, 0) == 1) Owned.Add(c.Id);
+            Man = OwnsMan(get("man", Man)) ? get("man", Man) : Men.Starter; Title = Cosmetics.Fix(get("title", Title), CosmeticKind.Title); Dance = Cosmetics.Fix(get("dance", Dance), CosmeticKind.Dance);
+            for (int i = 0; i < 4; i++) { int a = get("arm." + i, Arms[i]); Arms[i] = Weapons.Fits(a, i) && OwnsWeapon(a) ? a : Weapons.Starter[i]; }
+            for (int i = 0; i < Stats.Length; i++) Stats[i] = Math.Max(0, get("s." + i, 0));
+            for (int i = 0; i < Best.Length; i++) Best[i] = Math.Max(0, get("best." + i, 0));
+            XpBoost = Math.Max(0, get("bx", 0)); GoldBoost = Math.Max(0, get("bg", 0)); Day = get("day", 0); Week = get("week", 0); LoginDay = get("login", 0); LoginStreak = get("streak", 0); WinDay = get("win", 0); DailyDone = get("dd", 0); WeeklyDone = get("wd", 0); CareerDone = get("cd", 0);
+            for (int i = 0; i < 3; i++) { DayStart[i] = get("ds." + i, 0); WeekStart[i] = get("wk." + i, 0); }
+        }
+
+        // The game was a fantasy game before. What was earned there becomes level and gold, and the old hero's successor is already waiting.
+        void FromOld(Func<string, int, int> get)
+        {
+            int hero = get("rt.hero", -1);
+            if (hero < 0 && get("gold", -1) < 0) return;
+            Gold = Math.Max(0, get("gold", 0)) + 500 + 8 * Math.Max(0, get("iron", 0)) + 25 * Math.Max(0, get("dust", 0)) + 40 * Math.Max(0, get("threads", 0));
+            int level = 1; for (int i = 0; i < 4; i++) level = Math.Max(level, get("c" + i + ".level", 1));
+            Level = Clamp(1 + level / 4, 1, 25);
+            for (int i = 0; i < 200; i++) if (i < 100 && get("cos." + i, 0) == 1) Gold += 100;
+            if (hero >= 0 && hero < 4) { men[hero] = true; Man = hero; }
         }
 
         static int Clamp(int v, int low, int high) { return Math.Max(low, Math.Min(high, v)); }

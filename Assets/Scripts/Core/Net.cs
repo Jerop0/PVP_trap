@@ -1,31 +1,22 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.Net;
-using System.Net.Sockets;
-using System.Threading;
 
 namespace RuneTrap.Core
 {
-    // EDIT Server to turn on online play. Example: "play.mygame.com" or your VPS address.
-    // Run server/relay.js there first. Empty = only same-Wi-Fi PvP.
     public static class NetConfig
     {
-        public const string Server = "";              // casual relay (server/relay.js)
-        public const int ServerPort = 7777, WifiPort = 7778;
-        public const byte Version = 3;          // raise this when the rules change, so old apps do not meet new ones
-        public const int DuelLevel = 10;        // everybody fights at this level, without gear power
+        public const byte Version = 5;          // raise this when rules or messages change, so old apps do not meet new ones
     }
 
     public enum Msg : byte
     {
-        Hello = 1, Match = 2, Info = 3, Snapshot = 4, Command = 5, Ping = 6,
-        // only used with the ranked server:
+        Roster = 2,        // somebody came or went
+        Info = 3, Snapshot = 4, Command = 5, Ping = 6,
         Queue = 7,         // how the search for players goes
-        Accept = 9,        // the host of a room starts the battle
+        Accept = 9,        // the host of a private room starts
         Start = 10, Result = 11, Surrender = 12, Pong = 13, Notice = 14,
-        Lobby = 15         // who is in the room
+        Lobby = 15         // who is in the private room
     }
 
     public interface IChannel
@@ -36,319 +27,107 @@ namespace RuneTrap.Core
         void Close();
     }
 
-    // One connection to the other player. Messages are: 2 bytes length, 1 byte type, data.
-    public class Link : IChannel
-    {
-        public enum Status { Connecting, Waiting, Ready, Closed }
-
-        const int MaxMessage = 16000, SilenceLimit = 8000;
-        readonly ConcurrentQueue<byte[]> inbox = new ConcurrentQueue<byte[]>();
-        readonly BlockingCollection<byte[]> outbox = new BlockingCollection<byte[]>();
-        readonly object gate = new object();
-        TcpClient client;
-        TcpListener listener;
-        volatile Status status = Status.Connecting;
-        volatile bool stopped;
-
-        public Status State { get { return status; } }
-        public bool Closed { get { return status == Status.Closed; } }
-        public bool IsHost { get; private set; }
-
-        public static Link Online(string server, int port)
-        {
-            var l = new Link();
-            l.Start(() => { l.Connect(server, port); l.status = Status.Waiting; l.Send(Msg.Hello, new[] { NetConfig.Version }); });
-            return l;
-        }
-
-        public static Link WifiHost(int port)
-        {
-            var l = new Link { IsHost = true };
-            l.Start(() =>
-            {
-                var t = new TcpListener(IPAddress.Any, port);
-                t.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-                lock (l.gate) { if (l.stopped) return; l.listener = t; t.Start(1); }
-                l.status = Status.Waiting;
-                TcpClient c = t.AcceptTcpClient();
-                l.Use(c);
-                t.Stop();
-                l.status = Status.Ready;
-            });
-            return l;
-        }
-
-        // One guest of a room for many players.
-        public static Link Accepted(TcpClient c)
-        {
-            var l = new Link { IsHost = true };
-            l.Start(() => { l.Use(c); l.status = Status.Ready; });
-            return l;
-        }
-
-        public static Link WifiJoin(string address, int port)
-        {
-            var l = new Link();
-            l.Start(() => { l.Connect(address, port); l.status = Status.Ready; });
-            return l;
-        }
-
-        void Connect(string address, int port)
-        {
-            var c = new TcpClient(AddressFamily.InterNetwork);
-            lock (gate) client = c;
-            if (!c.ConnectAsync(address, port).Wait(SilenceLimit)) throw new TimeoutException();
-            Use(c);
-        }
-
-        void Use(TcpClient c)
-        {
-            c.NoDelay = true;
-            c.ReceiveTimeout = c.SendTimeout = SilenceLimit;
-            lock (gate) client = c;
-            if (stopped) c.Close();
-        }
-
-        void Start(Action open)
-        {
-            new Thread(() =>
-            {
-                try
-                {
-                    open();
-                    if (stopped) return;
-                    new Thread(SendLoop) { IsBackground = true }.Start();
-                    ReceiveLoop();
-                }
-                catch (Exception) { }       // any network problem simply closes the link
-                finally { Shut(); }
-            }) { IsBackground = true }.Start();
-        }
-
-        void ReceiveLoop()
-        {
-            var r = new BinaryReader(client.GetStream());
-            while (!stopped)
-            {
-                int length = r.ReadUInt16();
-                if (length < 1 || length > MaxMessage) return;
-                byte[] m = r.ReadBytes(length);
-                if (m.Length < length) return;
-                if (m[0] == (byte)Msg.Ping) continue;
-                if (m[0] == (byte)Msg.Match)
-                {
-                    if (status != Status.Waiting || length < 2) return;
-                    IsHost = m[1] == 0;
-                    status = Status.Ready;
-                    continue;
-                }
-                if (inbox.Count > 300) return;
-                inbox.Enqueue(m);
-            }
-        }
-
-        void SendLoop()
-        {
-            try
-            {
-                NetworkStream s = client.GetStream();
-                while (true)
-                {
-                    byte[] m;
-                    if (!outbox.TryTake(out m, 2000)) m = outbox.IsCompleted ? null : new byte[] { 1, 0, (byte)Msg.Ping };
-                    if (m == null) break;
-                    s.Write(m, 0, m.Length);
-                }
-            }
-            catch (Exception) { }
-            Shut();
-        }
-
-        // Droppable messages are skipped while the connection is slow, so the game catches up.
-        public void Send(Msg type, byte[] data, bool droppable = false)
-        {
-            if (stopped || outbox.IsAddingCompleted || (droppable && outbox.Count > 4)) return;
-            var m = new byte[data.Length + 3];
-            m[0] = (byte)(data.Length + 1);
-            m[1] = (byte)((data.Length + 1) >> 8);
-            m[2] = (byte)type;
-            Buffer.BlockCopy(data, 0, m, 3, data.Length);
-            try { outbox.Add(m); } catch (InvalidOperationException) { }
-        }
-
-        public bool Read(out byte[] message) { return inbox.TryDequeue(out message); }
-        public void Clear() { byte[] m; while (inbox.TryDequeue(out m)) { } }
-
-        // Sends what is still waiting, then closes.
-        public void Close()
-        {
-            if (status == Status.Ready) { try { outbox.CompleteAdding(); } catch (ObjectDisposedException) { } }
-            else Shut();
-        }
-
-        void Shut()
-        {
-            lock (gate)
-            {
-                stopped = true;
-                status = Status.Closed;
-                try { if (listener != null) listener.Stop(); } catch (Exception) { }
-                try { if (client != null) client.Close(); } catch (Exception) { }
-            }
-        }
-
-        // This phone's address on the Wi-Fi. No data is sent; it only asks which network would be used.
-        public static string MyAddress()
-        {
-            try
-            {
-                using (var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp))
-                {
-                    s.Connect("192.0.2.1", 9);
-                    return ((IPEndPoint)s.LocalEndPoint).Address.ToString();
-                }
-            }
-            catch (Exception) { return ""; }
-        }
-
-        // The join code is the last number of the address. A full address works too.
-        public static string AddressFromCode(string code, string mine)
-        {
-            IPAddress full;
-            if (code.Split('.').Length == 4) return IPAddress.TryParse(code, out full) ? code : null;
-            int last, dot = mine.LastIndexOf('.');
-            return dot > 0 && int.TryParse(code, out last) && last > 0 && last < 255 ? mine.Substring(0, dot + 1) + last : null;
-        }
-    }
-
-    // How the other player looks and which spells they brought. Checked on arrival.
+    // How a player looks and what they carry. Checked on arrival.
     public struct PlayerInfo
     {
-        public ClassId Class;
-        public int Weapon, Outfit, Wings, Aura, Spells, Title, Level, Skin;      // looks only
-        public Loadout Loadout;
         public string Name;
+        public int Man, Outfit, Title, Dance, Level;
+        public int[] Arms, Skins;       // primary, secondary, melee, throw; the skins of the first three
+
+        public static PlayerInfo Plain(string name, int man = Men.Starter) { return new PlayerInfo { Name = name, Man = man, Outfit = Cosmetics.Default(CosmeticKind.Outfit).Id, Title = Cosmetics.Default(CosmeticKind.Title).Id, Dance = Cosmetics.Default(CosmeticKind.Dance).Id, Level = 1, Arms = (int[])Weapons.Starter.Clone(), Skins = new[] { Cosmetics.Default(CosmeticKind.Skin).Id, Cosmetics.Default(CosmeticKind.Skin).Id, Cosmetics.Default(CosmeticKind.Skin).Id } }; }
 
         public byte[] Write()
         {
             var s = new MemoryStream();
             var w = new BinaryWriter(s);
-            w.Write(NetConfig.Version);
-            w.Write((byte)Class); w.Write((byte)Weapon); w.Write((byte)Outfit); w.Write((byte)Wings); w.Write((byte)Aura); w.Write((byte)Spells); w.Write((byte)Title); w.Write((byte)Level); w.Write((byte)Skin);
-            w.Write((byte)Loadout.A); w.Write((byte)Loadout.B); w.Write((byte)Loadout.C); w.Write((sbyte)Loadout.Passive); w.Write((byte)Loadout.Gun); w.Write((byte)Loadout.Side);
-            string n = Name ?? "";
-            w.Write(n.Length > 20 ? n.Substring(0, 20) : n);
+            w.Write(NetConfig.Version); w.Write(Name ?? ""); w.Write((byte)Man); w.Write((byte)Outfit); w.Write((byte)Title); w.Write((byte)Dance); w.Write((byte)Math.Min(255, Level));
+            for (int i = 0; i < 4; i++) w.Write((byte)Arms[i]);
+            for (int i = 0; i < 3; i++) w.Write((byte)Skins[i]);
             return s.ToArray();
         }
 
         public static PlayerInfo Read(BinaryReader r)
         {
             if (r.ReadByte() != NetConfig.Version) throw new VersionException();
-            int c = r.ReadByte();
-            if (c >= Classes.All.Length) throw new InvalidDataException();
-            var p = new PlayerInfo { Class = (ClassId)c, Weapon = r.ReadByte(), Outfit = r.ReadByte(), Wings = r.ReadByte(), Aura = r.ReadByte(), Spells = r.ReadByte(), Title = r.ReadByte(), Level = r.ReadByte(), Skin = r.ReadByte() };
-            p.Loadout = new Loadout { A = r.ReadByte(), B = r.ReadByte(), C = r.ReadByte(), Passive = r.ReadSByte(), Gun = r.ReadByte(), Side = r.ReadByte() };
-            p.Name = r.ReadString();
-            bool ok = p.Weapon < Items.Tiers && Is(p.Outfit, CosmeticKind.Outfit) && Is(p.Wings, CosmeticKind.Wings) && Is(p.Aura, CosmeticKind.Aura) && Is(p.Spells, CosmeticKind.Spells) && Is(p.Title, CosmeticKind.Title) && Is(p.Skin, CosmeticKind.Gun);
-            // An illegal loadout never reaches the fight.
-            if (!ok || p.Name.Length > 20 || !p.Loadout.Legal(Classes.Get(p.Class), NetConfig.DuelLevel)) throw new InvalidDataException();
+            var p = new PlayerInfo { Name = r.ReadString(), Man = r.ReadByte(), Outfit = r.ReadByte(), Title = r.ReadByte(), Dance = r.ReadByte(), Level = r.ReadByte(), Arms = new int[4], Skins = new int[3] };
+            for (int i = 0; i < 4; i++) p.Arms[i] = r.ReadByte();
+            for (int i = 0; i < 3; i++) p.Skins[i] = r.ReadByte();
+            if (p.Name.Length > 24 || Men.Get(p.Man) == null) throw new InvalidDataException();
+            for (int i = 0; i < 4; i++) if (!Weapons.Fits(p.Arms[i], i)) throw new InvalidDataException();
+            p.Outfit = Cosmetics.Fix(p.Outfit, CosmeticKind.Outfit); p.Title = Cosmetics.Fix(p.Title, CosmeticKind.Title); p.Dance = Cosmetics.Fix(p.Dance, CosmeticKind.Dance);
+            for (int i = 0; i < 3; i++) p.Skins[i] = Cosmetics.Fix(p.Skins[i], CosmeticKind.Skin);
             return p;
         }
-
-        static bool Is(int id, CosmeticKind k) { Cosmetic c = Cosmetics.Get(id); return c != null && c.Kind == k; }
     }
 
     public class VersionException : Exception { }
 
     public static class CommandCodec
     {
-        // Bits: 0-2 button, 3 own aim, 4 fire, 5 reload, 6 swap, 7 gun direction
-        public static byte[] Write(Command c, ushort number = 0)
+        public static byte[] Write(Command c, ushort number)
         {
-            var s = new MemoryStream();
+            var s = new MemoryStream(18);
             var w = new BinaryWriter(s);
-            bool look = c.Look.Len > 0.05f;
-            w.Write(number);
-            w.Write((byte)(c.Cast | (c.HasAim ? 8 : 0) | (c.Fire ? 16 : 0) | (c.Reload ? 32 : 0) | (c.Swap ? 64 : 0) | (look ? 128 : 0)));
-            w.Write(Pack(c.Move.X)); w.Write(Pack(c.Move.Z));
-            if (look) { w.Write(Far(c.Look.X)); w.Write(Far(c.Look.Z)); }
-            if (c.HasAim) { w.Write(Far(c.Aim.X)); w.Write(Far(c.Aim.Z)); }
+            w.Write(number); w.Write((sbyte)Math.Round(Num.Clamp(c.X, -1, 1) * 127)); w.Write((sbyte)Math.Round(Num.Clamp(c.Z, -1, 1) * 127)); w.Write(Angle(c.Yaw)); w.Write((short)Math.Round(Num.Clamp(c.Pitch, -1.5f, 1.5f) * 20000)); w.Write(c.Seen);
+            int b = (c.Fire ? 1 : 0) | (c.Aim ? 2 : 0) | (c.Jump ? 4 : 0) | (c.Sprint ? 8 : 0) | (c.Reload ? 16 : 0) | (c.Throw ? 32 : 0) | (c.Melee ? 64 : 0) | (c.Skill ? 128 : 0) | (c.Heal ? 256 : 0) | (c.Use ? 512 : 0) | (c.Stance & 3) << 10 | (c.Slot & 3) << 12;
+            w.Write((ushort)b);
             return s.ToArray();
         }
 
-        // flip: the sender sees the map turned around.
-        public static Command Read(BinaryReader r, bool flip, out ushort number)
+        public static Command Read(BinaryReader r, out ushort number)
         {
-            float k = flip ? -1 : 1;
             number = r.ReadUInt16();
-            int b = r.ReadByte();
-            var c = new Command { Move = new V2(r.ReadSByte() * k / 100f, r.ReadSByte() * k / 100f), Cast = b & 7, HasAim = (b & 8) != 0, Fire = (b & 16) != 0, Reload = (b & 32) != 0, Swap = (b & 64) != 0 };
-            if (c.Move.Len > 1) c.Move = c.Move.Norm;       // nobody walks faster than the rules allow
-            if (c.Cast > 5) throw new InvalidDataException();
-            if ((b & 128) != 0) c.Look = new V2(r.ReadInt16() * k / 100f, r.ReadInt16() * k / 100f);
-            if (c.HasAim) c.Aim = new V2(r.ReadInt16() * k / 100f, r.ReadInt16() * k / 100f);
+            var c = new Command { X = r.ReadSByte() / 127f, Z = r.ReadSByte() / 127f, Yaw = Angle(r.ReadUInt16()), Pitch = r.ReadInt16() / 20000f, Seen = r.ReadSingle() };
+            if (float.IsNaN(c.Seen) || float.IsInfinity(c.Seen)) throw new InvalidDataException();
+            int b = r.ReadUInt16();
+            c.Fire = (b & 1) != 0; c.Aim = (b & 2) != 0; c.Jump = (b & 4) != 0; c.Sprint = (b & 8) != 0; c.Reload = (b & 16) != 0; c.Throw = (b & 32) != 0; c.Melee = (b & 64) != 0; c.Skill = (b & 128) != 0; c.Heal = (b & 256) != 0; c.Use = (b & 512) != 0; c.Stance = (byte)Math.Min(2, (b >> 10) & 3); c.Slot = (byte)((b >> 12) & 3);
             return c;
         }
 
-        static sbyte Pack(float f) { return (sbyte)Math.Round(Math.Max(-1f, Math.Min(1f, f)) * 100); }
-        static short Far(float f) { return (short)Math.Round(Math.Max(-300f, Math.Min(300f, f)) * 100); }
+        // The phone rounds its own command in the same way before it uses it, so both sides calculate with equal numbers.
+        public static Command Rounded(Command c) { ushort n; return Read(new BinaryReader(new MemoryStream(Write(c, 0))), out n); }
+
+        public static ushort Angle(float a) { return (ushort)((int)Math.Round(a / (Math.PI * 2) * 65536) & 0xFFFF); }
+        public static float Angle(ushort a) { return Num.Wrap((float)(a / 65536.0 * Math.PI * 2)); }
     }
 
-    // The commands of one player, one per tick. Buttons are remembered for a moment, so a press that comes a little early still works.
+    // Commands wait here until their tick comes. A short silence repeats the last one, a longer one stops the soldier.
     public class InputQueue
     {
         readonly Queue<KeyValuePair<ushort, Command>> waiting = new Queue<KeyValuePair<ushort, Command>>();
-        Command last, cast;
-        float left;
-        public ushort Number { get; private set; }      // the last command that was used
+        Command last;
+        int silent;
+        public ushort Number { get; private set; }
 
         public void Put(ushort number, Command c)
         {
+            if (waiting.Count > 0 || silent < 1000) { ushort newest = Number; foreach (KeyValuePair<ushort, Command> k in waiting) newest = k.Key; if ((short)(number - newest) <= 0 && silent < 60) return; }
             waiting.Enqueue(new KeyValuePair<ushort, Command>(number, c));
-            while (waiting.Count > 5) Use(waiting.Dequeue());       // too many at once: skip the walking, keep the buttons
+            while (waiting.Count > 12) Drop();
         }
+        void Drop() { KeyValuePair<ushort, Command> k = waiting.Dequeue(); Number = k.Key; Keep(k.Value); }
+        // Short presses in a skipped command still count.
+        void Keep(Command c) { last.Jump |= c.Jump; last.Throw |= c.Throw; last.Melee |= c.Melee; last.Skill |= c.Skill; last.Heal |= c.Heal; last.Reload |= c.Reload; if (c.Slot > 0) last.Slot = c.Slot; kept = true; }
+        bool kept;
 
-        void Use(KeyValuePair<ushort, Command> p)
+        public Command Take()
         {
-            Command before = last;
-            last = p.Value;
-            last.Reload |= before.Reload;
-            last.Swap |= before.Swap;
-            Number = p.Key;
-            if (last.Cast > 0) { cast = last; left = 0.3f; }
-        }
-
-        public Command Take(Duel d, Fighter f)
-        {
-            if (waiting.Count > 0) Use(waiting.Dequeue());
-            Command c = last;
-            c.Cast = 0;
-            c.HasAim = false;
-            last.Reload = last.Swap = false;            // pressed once, used once
-            left -= Duel.Tick;
-            if (left <= 0) cast.Cast = 0;
-            if (cast.Cast > 0 && d.Ready(f, cast.Cast - 1)) { c.Cast = cast.Cast; c.HasAim = cast.HasAim; c.Aim = cast.Aim; cast.Cast = 0; }
+            if (waiting.Count > 4) Drop();
+            if (waiting.Count == 0)
+            {
+                silent++;
+                last.Jump = last.Throw = last.Melee = last.Skill = last.Heal = last.Reload = false; last.Slot = 0; kept = false;
+                if (silent > 8) { last.X = last.Z = 0; last.Fire = last.Use = false; }
+                return last;
+            }
+            silent = 0;
+            KeyValuePair<ushort, Command> k = waiting.Dequeue();
+            Number = k.Key;
+            Command c = k.Value;
+            if (kept) { c.Jump |= last.Jump; c.Throw |= last.Throw; c.Melee |= last.Melee; c.Skill |= last.Skill; c.Heal |= last.Heal; c.Reload |= last.Reload; if (c.Slot == 0) c.Slot = last.Slot; kept = false; }
+            last = c;
             return c;
         }
-        public void Clear() { waiting.Clear(); last = cast = new Command(); left = 0; }
-    }
-
-    // What the screen shows about a mission. Filled from a local Encounter or from the server.
-    public class FieldInfo
-    {
-        public string Line = "";
-        public float Clock;
-        public int Open = -1;       // bits: which markers can be used now
-        public readonly List<Marker> Markers = new List<Marker>();
-
-        public void From(Encounter e)
-        {
-            Line = e.StatusLine();
-            Clock = e.Clock;
-            Markers.Clear();
-            Markers.AddRange(e.Markers);
-            Open = 0;
-            for (int i = 0; i < e.Markers.Count; i++) if (e.Open(i)) Open |= 1 << i;
-        }
+        public void Clear() { waiting.Clear(); last = new Command { Yaw = last.Yaw, Stance = last.Stance }; silent = 2000; kept = false; }
     }
 }

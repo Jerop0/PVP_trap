@@ -4,12 +4,10 @@ using System.Collections.Generic;
 namespace RuneTrap.Core
 {
     // Live balancing: the server can change numbers without a new app version.
-    // Names look like "Fireball.power" (hero spells), "Gravelord.hp" (units) or "Gravelord/Charge.cooldown" (a unit's spell).
-    // Values are multipliers and are kept between a quarter and four times the original.
+    // Names look like "ak47.damage" (a weapon) or "Scan.wait" (a skill). Values multiply the original and stay between a quarter and four.
     public static class Balance
     {
         static readonly Dictionary<string, float> original = new Dictionary<string, float>();
-
         public static bool Known(string name) { float v; return Access(name, null, out v); }
 
         public static void Apply(IDictionary<string, float> changes)
@@ -25,45 +23,31 @@ namespace RuneTrap.Core
             }
         }
 
-        static bool Access(string name, float? set, out float value)
+        static bool Access(string name, float? set, out float v)
         {
-            value = 0;
+            v = 0;
             int dot = (name ?? "").LastIndexOf('.');
             if (dot < 1) return false;
             string who = name.Substring(0, dot), field = name.Substring(dot + 1);
-            int slash = who.IndexOf('/');
-            string unit = slash > 0 ? who.Substring(0, slash) : who;
-            foreach (ClassInfo c in Units.All)
-            {
-                if (slash < 0 && c.Name == who) return Unit(c, field, set, out value);
-                if (c.Monster ? c.Name != unit || slash < 0 : slash >= 0) continue;
-                string spell = slash > 0 ? who.Substring(slash + 1) : who;
-                foreach (Ability a in c.Abilities) if (a.Name == spell) return Spell(a, field, set, out value);
-                if (c.Ultimate != null && c.Ultimate.Name == spell) return Spell(c.Ultimate, field, set, out value);
-            }
+            Weapon w = Weapons.Get(who);
+            if (w != null)
+                switch (field)
+                {
+                    case "damage": v = w.Damage; if (set.HasValue) w.Damage = set.Value; return true;
+                    case "rate": v = w.Rate; if (set.HasValue) w.Rate = set.Value; return true;
+                    case "reload": v = w.Reload; if (set.HasValue) w.Reload = set.Value; return true;
+                    case "spread": v = w.Hip; if (set.HasValue) { w.Aimed *= set.Value / w.Hip; w.Hip = set.Value; } return true;
+                    default: return false;
+                }
+            foreach (SkillDef s in Men.Skills)
+                if (s.Id.ToString() == who)
+                    switch (field)
+                    {
+                        case "wait": v = s.Wait; if (set.HasValue) s.Wait = set.Value; return true;
+                        case "time": v = s.Time; if (set.HasValue) s.Time = set.Value; return true;
+                        default: return false;
+                    }
             return false;
-        }
-
-        static bool Unit(ClassInfo c, string field, float? set, out float v)
-        {
-            switch (field)
-            {
-                case "hp": v = c.Hp; if (set.HasValue) c.Hp = set.Value; return true;
-                case "damage": v = c.AttackDamage; if (set.HasValue) c.AttackDamage = set.Value; return true;
-                case "speed": v = c.Speed; if (set.HasValue) c.Speed = set.Value; return true;
-                default: v = 0; return false;
-            }
-        }
-
-        static bool Spell(Ability a, string field, float? set, out float v)
-        {
-            switch (field)
-            {
-                case "power": v = a.Power; if (set.HasValue) a.Power = set.Value; return true;
-                case "cooldown": v = a.Cooldown; if (set.HasValue) a.Cooldown = set.Value; return true;
-                case "mana": v = a.Mana; if (set.HasValue) a.Mana = set.Value; return true;
-                default: v = 0; return false;
-            }
         }
     }
 }
