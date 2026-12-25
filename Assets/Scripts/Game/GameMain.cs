@@ -10,9 +10,11 @@ namespace RuneTrap
     public class GameMain : MonoBehaviour
     {
         enum State { Pages, Countdown, Fight, Between, Ending, Result }
-        enum Mode { Practice, Train, Mission, Hunt, Wifi, Server }
+        // Battle: on this phone, with bots and perhaps with friends in the room. Lan: in the room of a friend.
+        enum Mode { Practice, Range, Mission, Hunt, Battle, Lan, Server }
 
-        static readonly float[] BotSkill = { 0.15f, 0.55f, 1f };
+        // Everything a fight needs to begin.
+        class Setup { public Duel Duel; public Encounter Mission; public Bot Bot; public BattleHost Host; public Guest Guest; public BattleInfo Info; public PlayerInfo[] Roster; public bool[] Bots; public string Title, Text; }
 
         public static GameMain Instance { get; private set; }
         public readonly Profile Profile = new Profile();
@@ -21,6 +23,8 @@ namespace RuneTrap
         public Sounds Sounds { get; private set; }
         public Screens Screens { get; private set; }
         public ServerMatch Server { get; private set; }
+        public LanRoom Room { get; private set; }           // the own Wi-Fi room
+        public WifiGuest Wifi { get; private set; }         // the Wi-Fi room of a friend
         public string WifiCode { get; private set; } = "";
         public string HeroName { get { return PlayerPrefs.GetString("name", "Hero"); } }
 
@@ -43,12 +47,15 @@ namespace RuneTrap
         Duel duel;
         Encounter mission;
         Bot bot;
-        NetMatch wifi;
-        int difficulty, missionIndex, kills, huntGold, lastBoss = -1, foeLook;
-        float clock, tickTime, lastNews, slow;
+        BattleHost host;
+        Guest guest;
+        BattleInfo info;
+        PlayerInfo[] roster;
+        bool[] bots;
+        int missionIndex, kills, huntGold, lastBoss = -1, counted, round;
+        float clock, tickTime, slow, outSince;
         string note = "";
         bool heavy;
-        PlayerInfo foe;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -142,6 +149,12 @@ namespace RuneTrap
             Screens.Open(p);
         }
 
+        void LateUpdate()
+        {
+            foreach (FighterView v in views.Values) v.Late();
+            if (showcase != null) showcase.Late();
+        }
+
         void EndFight()
         {
             foreach (FighterView v in views.Values) v.Destroy();
@@ -156,6 +169,10 @@ namespace RuneTrap
             duel = null;
             mission = null;
             bot = null;
+            host = null;
+            guest = null;
+            info = null;
+            roster = null;
             Screens.ClosePopup();
         }
 
@@ -166,8 +183,20 @@ namespace RuneTrap
             if (state != State.Pages) return;
             if (showcase != null) showcase.Destroy();
             shown = id;
-            HeroLook look = Profile.Vocation >= 0 ? HeroLook.Of(Mine) : new HeroLook { Outfit = 0, Wings = 20, Aura = 30, Weapon = 2 };
+            HeroLook look = Profile.Vocation >= 0 ? HeroLook.Of(Mine) : new HeroLook { Outfit = 0, Wings = 20, Aura = 30, Weapon = 2, Gun = Guns.Warden, Side = Guns.Sidewinder, Skin = 80 };
             showcase = new FighterView(Classes.Get(id), true, look);
+            showcase.Root.position = new Vector3(0, 0.32f, 0);
+            showcase.Root.rotation = Quaternion.Euler(0, 180, 0);
+        }
+
+        // The hero shows these guns on the pedestal.
+        public void ShowGuns(int gun, int side)
+        {
+            if (state != State.Pages || Profile.Vocation < 0) return;
+            if (showcase != null) showcase.Destroy();
+            HeroLook look = HeroLook.Of(Mine);
+            look.Gun = gun; look.Side = side;
+            showcase = new FighterView(Classes.Get(shown = Profile.Class), true, look);
             showcase.Root.position = new Vector3(0, 0.32f, 0);
             showcase.Root.rotation = Quaternion.Euler(0, 180, 0);
         }
@@ -204,23 +233,48 @@ namespace RuneTrap
         {
             var b = new Build { Class = Classes.Get(id), Progress = Progress.Typical(10) };
             mode = Mode.Practice;
-            var d = new Duel(b, null, Arenas.Court, Duel.NoRing) { AutoEnd = false };
-            d.AddUnit(Monsters.Bonewalker, 4, new Power(1.6f, 0.4f), 1, new V2(0, 5));
-            Begin(d, null, new Bot(0.3f, 7), "Practice", "Walk with the left thumb. Hold a skill to aim it.");
+            Begin(Dummies(b), "Practice", "Walk with the left thumb, aim and fire with the right one. Hold a skill to aim it.");
         }
 
-        public void StartTraining(int level)
+        // The shooting range: the arena kit, targets, and nobody loses.
+        public void StartRange()
         {
-            difficulty = level;
-            mode = Mode.Train;
-            var foeClass = (ClassId)Random.Range(0, 4);
-            Progress mine = Profile.Hero;
-            var a = new Build { Class = Classes.Get(Profile.Class), Progress = mine, Loadout = Profile.MissionBuild().Loadout };
-            var l = new Loadout { A = 0, B = 1, C = 2, Passive = -1 };
-            if (mine.Level >= 7) { int first = Random.Range(0, 6); l = new Loadout { A = first, B = (first + 1 + Random.Range(0, 2)) % 6, C = (first + 3 + Random.Range(0, 3)) % 6, Passive = Random.Range(0, 3) }; if (!l.Legal(Classes.Get(foeClass), mine.Level)) l = Loadout.Starter; }
-            foeLook = Mathf.Clamp(mine.Level / 8, 0, 4);
-            foe = new PlayerInfo { Class = foeClass, Weapon = foeLook, Outfit = Random.Range(0, 4), Wings = 20, Aura = 30, Spells = 60, Title = 70, Level = mine.Level, Name = "Bot" };
-            Begin(new Duel(a, new Build { Class = Classes.Get(foeClass), Progress = Progress.Typical(mine.Level), Loadout = l }, Arenas.Court, 0, Seed), null, new Bot(BotSkill[level], Random.Range(1, 1000000)), "Training", "Against " + Classes.Get(foeClass).Name);
+            StopNet();
+            mode = Mode.Range;
+            Begin(Dummies(Profile.FairBuild()), "Shooting range", "Hit from two sides to close the rune trap.");
+        }
+
+        static Setup Dummies(Build b)
+        {
+            var d = new Duel(b, null, Arenas.Court, Duel.NoRing) { AutoEnd = false };
+            d.AddUnit(Monsters.Bonewalker, 4, new Power(2.6f, 0.4f), 1, new V2(0, 5));
+            d.AddUnit(Monsters.Bonewalker, 4, new Power(2.6f, 0.4f), 1, new V2(-5, 6.5f));
+            return new Setup { Duel = d, Bot = new Bot(0.3f, 7) };
+        }
+
+        // A battle against bots. They are as strong as the player's place in the bot league.
+        public void StartBattle(ModeDef m)
+        {
+            StopNet();
+            mode = Mode.Battle;
+            float skill = m.Ladder ? Profile.BotSkill(Profile.League[m.Id]) : 0.5f;
+            int seed = Random.Range(1, 0xFFFFFF);
+            BeginHost(new BattleHost(m, Random.Range(0, m.Maps.Length), BattleHost.Fill(m, new List<PlayerInfo> { Mine }, skill, seed), (uint)seed));
+        }
+
+        void BeginHost(BattleHost h)
+        {
+            var r = new PlayerInfo[h.Battle.Roster.Count];
+            var b = new bool[r.Length];
+            for (int i = 0; i < r.Length; i++) { r[i] = h.Battle.Roster[i].Info; b[i] = h.Battle.Roster[i].Bot; }
+            Begin(new Setup { Duel = h.Battle.Duel, Host = h, Info = h.Battle.Info, Roster = r, Bots = b }, h.Battle.Mode.Name, h.Battle.Mode.Text);
+        }
+
+        void BeginGuest(Guest g, Mission m)
+        {
+            Sounds.Play(Sounds.Horn);
+            if (m != null) Begin(new Setup { Duel = g.Duel, Guest = g, Roster = new[] { Mine }, Bots = g.Bots }, m.Name, m.Task);
+            else Begin(new Setup { Duel = g.Duel, Guest = g, Info = g.Battle, Roster = g.Roster, Bots = g.Bots }, g.Battle.Mode.Name, g.Battle.Mode.Text);
         }
 
         static uint Seed { get { return (uint)Random.Range(1, int.MaxValue); } }
@@ -262,41 +316,55 @@ namespace RuneTrap
         void BeginMission(Mission m, float health)
         {
             var e = new Encounter(m, Profile.MissionBuild(), Seed, health);
-            Begin(e.Duel, e, null, m.Name, m.Task);
+            Begin(new Setup { Duel = e.Duel, Mission = e }, m.Name, m.Task);
         }
 
-        void Begin(Duel d, Encounter e, Bot b, string title, string text)
+        void Begin(Setup f, string title, string text)
         {
             EndFight();
-            duel = d;
-            mission = e;
-            bot = b;
+            duel = f.Duel;
+            mission = f.Mission;
+            bot = f.Bot;
+            host = f.Host;
+            guest = f.Guest;
+            info = f.Info;
+            roster = f.Roster;
+            bots = f.Bots;
             note = text;
             pedestal.SetActive(false);
             Screens.Open(Page.None);
             bool safe = mode == Mode.Mission && Profile.Restored(missionIndex / 6);
-            arena.Build(d.Arena, safe);
-            Cosmetic mine = Cosmetics.Get(Mine.Spells), theirs = mode == Mode.Wifi || mode == Mode.Server ? Cosmetics.Get(foe.Spells) : null;
+            arena.Build(duel.Arena, safe);
+            Cosmetic mine = Cosmetics.Get(Mine.Spells);
             fx.MyTint = mine != null && mine.Style > 0 ? Color.Lerp(Color.white, Look.Rgb(mine.Tint), 0.75f) : Color.white;
-            fx.FoeTint = theirs != null && theirs.Style > 0 ? Color.Lerp(Color.white, Look.Rgb(theirs.Tint), 0.75f) : Color.white;
-            hud = new BattleHud(ui, d, mode == Mode.Practice ? d.Fighters[0].Class.Name : HeroName, PauseMenu);
-            foreach (Fighter f in d.Fighters) Show(f);
-            arena.SetRing(d.Radius);
+            fx.FoeTint = Color.white;
+            hud = new BattleHud(ui, duel, mode == Mode.Practice ? duel.Fighters[0].Class.Name : HeroName, PauseMenu, info);
+            if (hud.Match != null) hud.Match.OpenBoard = OpenBoard;
+            foreach (Fighter q in duel.Fighters) Show(q);
+            arena.SetRing(duel.Radius);
             input.Reset();
-            rig.Jump(Pos(d.Fighters[0]), FoePos());
+            input.Cam = rig.Cam;
+            rig.Jump(Pos(duel.Fighters[0]), Lean(), Far());
             clock = 3;
-            tickTime = 0;
-            slow = 0;
-            state = State.Countdown;
+            tickTime = slow = outSince = 0;
+            counted = 9;
+            round = 1;
+            // Battles and server fights count down by themselves; everybody starts at the same moment.
+            state = info != null || guest != null ? State.Fight : State.Countdown;
             hud.Banner(title, text, Ui.Gold, 3);
-            fx.Sync(d);
+            fx.Sync(duel);
         }
 
         FighterView Show(Fighter f)
         {
             FighterView v;
             if (views.TryGetValue(f.Index, out v)) return v;
-            HeroLook look = f.Class.Monster ? new HeroLook() : f.Index == 0 && mode != Mode.Practice ? HeroLook.Of(Mine) : f.Index == 0 ? new HeroLook { Weapon = 2, Wings = 20, Aura = 30 } : HeroLook.Of(foe);
+            HeroLook look = new HeroLook();
+            if (!f.Class.Monster)
+            {
+                look = roster != null && f.Index < roster.Length ? HeroLook.Of(roster[f.Index]) : mode == Mode.Practice ? new HeroLook { Weapon = 2, Wings = 20, Aura = 30, Skin = 80 } : HeroLook.Of(Mine);
+                look.Gun = f.Arms[0]; look.Side = f.Arms[1];
+            }
             v = new FighterView(f.Class, f.Team == 0, look);
             v.Snap(f);
             views[f.Index] = v;
@@ -304,11 +372,39 @@ namespace RuneTrap
         }
 
         static Vector3 Pos(Fighter f) { return FighterView.Pos(f.Pos); }
-        Vector3 FoePos()
+        Vector3 Hero { get { return Pos(duel.Fighters[0]); } }
+
+        // ---------------- camera ----------------
+
+        Fighter Nearest(float reach)
         {
-            Fighter e = duel.Enemy(duel.Fighters[0]);
-            Vector3 me = Pos(duel.Fighters[0]);
-            return e != null && e.Alive ? Pos(e) : me + Vector3.forward * 4;
+            Fighter best = null;
+            foreach (Fighter f in duel.Fighters)
+            {
+                if (f.Team == 0 || !f.Alive || f.Hidden || f.Class.Fixed && !f.Class.Boss) continue;
+                float gap = (f.Pos - duel.Fighters[0].Pos).Len - (f.Class.Boss ? 6 : 0);
+                if (gap < reach) { reach = gap; best = f; }
+            }
+            return best;
+        }
+
+        // The view leans to where the gun or the spell points, otherwise to the nearest enemy, otherwise ahead.
+        Vector3 Lean()
+        {
+            Fighter me = duel.Fighters[0];
+            if (input.Aiming >= 0 && input.Dragging) return Vector3.ClampMagnitude(FighterView.Pos(input.AimPoint) * 0.35f, 3.4f);
+            if (input.FireDrag && me.Armed) return FighterView.Pos(input.GunLook.Norm) * Mathf.Min(me.Gun.Range * 0.32f, 5.4f);
+            if (!Application.isMobilePlatform && input.GunLook.Len > 1 && View.Fixed.x == 0) return Vector3.ClampMagnitude(FighterView.Pos(input.GunLook) * 0.28f, 4.2f);
+            Fighter e = Nearest(info != null ? 13 : 16);
+            if (e != null) return Vector3.ClampMagnitude((Pos(e) - Pos(me)) * 0.36f, 3.6f);
+            return me.Moving ? FighterView.Pos(me.Facing) * 1.6f : Vector3.zero;
+        }
+
+        float Far()
+        {
+            Fighter me = duel.Fighters[0], e = Nearest(16);
+            if (info != null) return 16.5f + (me.Armed && me.Gun.Range > 15 && input.FireDrag ? 2 : 0) + (heavy ? 2 : 0);
+            return Mathf.Lerp(14, 19, Mathf.InverseLerp(4, 14, e != null ? (e.Pos - me.Pos).Len : 4)) + (heavy ? 1.2f : 0);
         }
 
         // ---------------- network fights ----------------
@@ -318,9 +414,23 @@ namespace RuneTrap
             string mine = Link.MyAddress();
             if (mine == "") { Screens.Toast("Turn on Wi-Fi first."); return; }
             StopNet();
+            Room = new LanRoom(Mine, NetConfig.WifiPort);
+            if (Room.Problem != "") { Screens.Toast(Room.Problem); Room = null; return; }
             WifiCode = mine.Substring(mine.LastIndexOf('.') + 1);
-            wifi = new NetMatch(Link.WifiHost(NetConfig.WifiPort), Mine);
             Screens.Open(Page.Waiting);
+        }
+
+        public void StartRoom()
+        {
+            if (Room == null) { if (Server != null) Server.StartRoom(); return; }
+            mode = Mode.Battle;
+            BeginHost(Room.Start(0.45f, Seed));
+        }
+
+        public void ChangeRoom(ModeDef m)
+        {
+            if (Room != null) { if (m.Seats >= Room.People) { Room.Mode = m; Screens.Open(Page.Waiting); } else Screens.Toast("Too many friends for this mode."); }
+            else if (Server != null) Server.ChangeRoom(m.Id);
         }
 
         public void JoinWifi(string code)
@@ -328,10 +438,11 @@ namespace RuneTrap
             string address = Link.AddressFromCode(code, Link.MyAddress());
             if (address == null) { Screens.Toast("That number is not right. Try again."); return; }
             StopNet();
-            wifi = new NetMatch(Link.WifiJoin(address, NetConfig.WifiPort), Mine);
+            Wifi = new WifiGuest(Link.WifiJoin(address, NetConfig.WifiPort), Mine);
             Screens.Open(Page.Waiting);
         }
 
+        // kind: the key of a battle mode, or host, join, trial, defense, hunt
         public void StartServer(string kind, string argument)
         {
             if (!Online.SignedIn) { Screens.Toast("You are not connected."); return; }
@@ -344,9 +455,11 @@ namespace RuneTrap
 
         void StopNet()
         {
-            if (wifi != null) wifi.Link.Close();
+            if (Room != null) Room.Close();
+            if (Wifi != null) Wifi.Link.Close();
             if (Server != null) Server.Close();
-            wifi = null;
+            Room = null;
+            Wifi = null;
             Server = null;
             WifiCode = "";
         }
@@ -355,43 +468,25 @@ namespace RuneTrap
 
         void PollNet()
         {
-            if (wifi != null)
+            if (Room != null) Room.Poll();
+            if (Wifi != null)
             {
-                bool fighting = mode == Mode.Wifi && InFight;
-                wifi.Poll(() => { if (mode == Mode.Wifi && InFight) { state = State.Fight; AfterTick(); } });
-                if (wifi != null && wifi.HasFoe && !fighting && state != State.Ending && state != State.Result)
+                WifiGuest w = Wifi;
+                w.Poll();
+                if (w.NewFight) { w.NewFight = false; mode = Mode.Lan; BeginGuest(w.Guest, null); }
+                else if (w.Link.Closed && state != State.Ending && state != State.Result)
                 {
-                    mode = Mode.Wifi;
-                    foe = wifi.Foe;
-                    Sounds.Play(Sounds.Horn);
-                    Begin(wifi.Duel, null, null, foe.Name, "Wi-Fi duel");
-                }
-                else if (wifi != null && wifi.Link.State == Link.Status.Closed && state != State.Ending)
-                {
-                    bool old = wifi.WrongVersion;
+                    bool fighting = mode == Mode.Lan && InFight;
                     StopNet();
-                    if (fighting || Screens.Now == Page.Waiting) Lost(old ? "The other phone has a different version of the game." : fighting ? "The other player left or the connection was lost." : "Could not connect. Check the number and the Wi-Fi.");
+                    if (fighting || Screens.Now == Page.Waiting) Lost(w.WrongVersion ? "The other phone has a different version of the game." : fighting ? "The host left or the connection was lost." : "Could not connect. Check the number and the Wi-Fi.");
                 }
             }
             if (Server == null) return;
             ServerMatch s = Server;
-            ServerMatch.Stage before = s.State;
-            s.Poll(() => { if (mode == Mode.Server && duel == s.Duel && state != State.Pages) AfterTick(); });
+            s.Poll();
             if (Server != s) return;
-            if (s.NewFight)
-            {
-                s.NewFight = false;
-                mode = Mode.Server;
-                foe = s.Foe;
-                Sounds.Play(Sounds.Horn);
-                Begin(s.Duel, null, null, s.Mission != null ? s.Mission.Name : foe.Name, s.Mission != null ? s.Mission.Task : s.Ranked ? "Ranked duel" : "Casual duel");
-            }
-            else if (s.State == ServerMatch.Stage.Fight && s.Duel != duel && mode == Mode.Server) { duel = s.Duel; }      // came back: the same fight, a new copy
-            if (before != ServerMatch.Stage.Found && s.State == ServerMatch.Stage.Found)
-            {
-                Sounds.Play(Sounds.Horn);
-                if (Screens.Now != Page.Waiting) s.Accept();        // found while training: the player asked for this duel
-            }
+            if (s.NewFight) { s.NewFight = false; mode = Mode.Server; BeginGuest(s.Guest, s.Mission); }
+            else if (s.State == ServerMatch.Stage.Fight && s.Guest != guest && mode == Mode.Server && state != State.Pages) { guest = s.Guest; duel = guest.Duel; }      // came back: the same fight, a new copy
             if (s.State == ServerMatch.Stage.Done && mode == Mode.Server && (state == State.Ending || InFight)) FinishServer(s);
             else if (s.State == ServerMatch.Stage.Failed) { string why = s.Error; bool here = Screens.Now == Page.Waiting || mode == Mode.Server && state != State.Pages; StopNet(); if (here) Lost(why); else Screens.Toast(why); }
         }
@@ -406,26 +501,42 @@ namespace RuneTrap
         {
             input.Reset();
             if (paused) { SaveLocal(); if (state == State.Fight && !Networked) PauseMenu(); }
-            else if (wifi != null) { StopNet(); if (mode == Mode.Wifi && InFight) Lost("The app was in the background, so the duel ended."); }
+            else if (Wifi != null || Room != null) { bool fighting = InFight && Networked; StopNet(); if (fighting || Screens.Now == Page.Waiting) Lost("The app was in the background, so the Wi-Fi room was closed."); }
         }
         void OnApplicationFocus(bool focus) { if (!focus && input != null) input.Reset(); }
         void OnDestroy() { StopNet(); if (Instance == this) Instance = null; }
 
-        bool Networked { get { return mode == Mode.Wifi || mode == Mode.Server; } }
+        // Somebody else takes part, so nothing can be paused.
+        bool Networked { get { return mode == Mode.Lan || mode == Mode.Server || mode == Mode.Battle && host != null && host.Seats.Count > 0; } }
 
         void PauseMenu()
         {
             if (!InFight || Screens.HasPopup) return;
             input.Reset();
             Mission m = mission != null ? mission.Mission : Server != null ? Server.Mission : null;
-            Screens.Pause(m != null ? m.Task : note, mode == Mode.Hunt ? null : m, Networked, Leave);
+            bool counts = mode == Mode.Battle && !Networked && info.Mode.Ladder || mode == Mode.Server && info != null && !Out;
+            Screens.Pause(m != null ? m.Task : counts ? "Leaving now counts as a defeat." : note, mode == Mode.Hunt ? null : m, Networked, Leave);
         }
+
+        void OpenBoard() { if (InFight && !Screens.HasPopup) { input.Reset(); Screens.ShowBoard(info, duel, bots, guest); } }
+
+        // The own hero has fallen for good in a showdown or a raid.
+        bool Out { get { return info != null && info.State == BattleInfo.Stage.Play && !duel.Fighters[0].Alive && info.BackIn <= 0 && (info.Mode.Rule == Rule.Showdown || info.Mode.Rule == Rule.Raid && info.Lives <= 0); } }
 
         void Leave()
         {
-            if (mode == Mode.Server && Server != null) { Server.Surrender(); return; }        // the server ends the fight and sends the result
+            if (mode == Mode.Server && Server != null) { Server.Surrender(); return; }        // the server answers with the result
+            if (mode == Mode.Battle && !Networked && info.Mode.Ladder)
+            {
+                Reward r = Profile.FinishBattle(info.Mode, 0, info.Mode.Teams, info.Mode.Size, new Fighter(), 0, true);
+                Profile.Gold -= r.Gold;             // whoever walks away gets no pay
+                Save();
+                ToPages(Page.Arena);
+                Screens.Toast("Bot league: " + r.Change);
+                return;
+            }
             Page p = mode == Mode.Mission ? Page.World : mode == Mode.Practice ? Page.Create : Page.Arena;
-            if (mode == Mode.Wifi) StopNet();
+            if (Networked) StopNet();
             if (mode == Mode.Hunt && kills > 0) Save();
             ToPages(p);
         }
@@ -440,8 +551,8 @@ namespace RuneTrap
             PollNet();
             Screens.Tick();
             if (state == State.Pages) DrawPages(); else DrawFight();
-            fx.Draw(state == State.Fight && !Frozen);
-            arena.Draw(fx.Dust, state == State.Pages ? Vector3.zero : Pos(duel.Fighters[0]));
+            fx.Draw(state == State.Fight && !Frozen, rig.Cam.transform.forward);
+            arena.Draw(fx.Dust, state == State.Pages ? Vector3.zero : Hero);
         }
 
         void Back()
@@ -458,14 +569,22 @@ namespace RuneTrap
             bool frozen = Frozen;
             if (!frozen) clock -= Time.deltaTime;
             if (!Screens.HasPopup && InFight && View.Fixed.x == 0) input.Read(duel); else if (Screens.HasPopup) input.Reset();
-            if (state == State.Countdown && clock <= 0 && mode != Mode.Server) { state = State.Fight; Sounds.Play(Sounds.Horn, 0.5f); }
-            if (mode == Mode.Server && InFight && duel.Time > 0) state = State.Fight;
+            if (state == State.Countdown && clock <= 0) state = State.Fight;
             if (state == State.Fight && !frozen) Advance();
             if (duel == null) return;
-            if (state == State.Ending) { slow -= Time.unscaledDeltaTime; Time.timeScale = Settings.Calm || slow <= 0 ? 1 : 0.35f; if (clock <= 0 && mode != Mode.Server) { Time.timeScale = 1; Finish(); if (duel == null || state == State.Pages) return; } else if (mode == Mode.Server && clock < -8) { StopNet(); Lost("The result did not arrive. Your rating is safe on the server."); return; } }
+            Count();
+            if (state == State.Ending)
+            {
+                slow -= Time.unscaledDeltaTime;
+                Time.timeScale = Settings.Calm || slow <= 0 ? 1 : 0.35f;
+                if (clock <= 0 && mode != Mode.Server) { Time.timeScale = 1; Finish(); if (duel == null || state == State.Pages) return; }
+                else if (mode == Mode.Server && clock < -8) { StopNet(); Lost("The result did not arrive. Your rating is safe on the server."); return; }
+            }
             if (state == State.Between && clock <= 0) { Fighter me = duel.Fighters[0]; NextBoss(me.Hp + me.MaxHp * 0.5f); return; }
+            // Out of a showdown against bots: nobody has to watch the rest.
+            if (state == State.Fight && mode == Mode.Battle && !Networked && Out && info.Mode.Rule == Rule.Showdown && (outSince += Time.deltaTime) > 2.2f) { state = State.Ending; clock = 0.2f; slow = 0; }
 
-            float alpha = state != State.Fight ? 1 : Guest ? Mathf.Clamp01((Time.time - lastNews) / Duel.Tick) : Mathf.Clamp01(tickTime / Duel.Tick);
+            float alpha = state != State.Fight ? 1 : Mathf.Clamp01(tickTime / Duel.Tick);
             heavy = false;
             foreach (Fighter f in duel.Fighters)
             {
@@ -477,17 +596,27 @@ namespace RuneTrap
             foreach (int i in gone) { views[i].Destroy(); views.Remove(i); }
 
             Vector3 hero = views[0].Root.position;
-            rig.Follow(hero, FoePos(), fx.Shake, heavy);
+            rig.Follow(hero, Lean(), Far(), fx.Shake);
             fx.Shake = 0;
-            FieldInfo info = mission != null ? field : mode == Mode.Server && Server != null && Server.Mission != null ? Server.Field : null;
+            FieldInfo marks = mission != null ? field : guest != null && info == null ? guest.Field : null;
             if (mission != null) field.From(mission);
-            arena.ShowMarkers(info, fx.Dust);
+            arena.ShowMarkers(marks, fx.Dust);
+            if (info != null) arena.ShowBattle(info, fx.Dust);
             if (InFight && !Screens.HasPopup) aim.Show(input, duel, hero); else aim.Hide();
-            string line = mode == Mode.Server && Server != null && Server.Reconnecting ? "Connection lost. Coming back..." : mode == Mode.Hunt ? "Bosses beaten: " + kills + "   Best: " + Profile.HuntBest : note;
-            hud.Draw(duel, input, rig.Cam, views, fx, mode == Mode.Hunt || line.StartsWith("Connection") ? null : info, mission != null ? mission.Clock : info != null ? info.Clock : duel.Time, line, mode == Mode.Server && Server != null ? Server.Ping : -1);
+            string line = mode == Mode.Server && Server != null && Server.Reconnecting ? "Connection lost. Coming back..." : mode == Mode.Hunt ? "Bosses beaten: " + kills + "   Best: " + Profile.HuntBest : info != null ? "" : note;
+            hud.Draw(duel, input, rig.Cam, views, fx, mode == Mode.Hunt || line.StartsWith("Connection") ? null : marks, mission != null ? mission.Clock : marks != null ? marks.Clock : duel.Time, line, mode == Mode.Server && Server != null ? Server.Ping : -1);
         }
 
-        bool Guest { get { return mode == Mode.Server || mode == Mode.Wifi && wifi != null && !wifi.Link.IsHost; } }
+        // 3, 2, 1, and the start of every round.
+        void Count()
+        {
+            float wait = info != null ? (info.State == BattleInfo.Stage.Ready ? info.Wait : 0) : guest != null ? guest.Hold : state == State.Countdown ? clock : 0;
+            int n = Mathf.CeilToInt(wait);
+            if (n == counted) return;
+            if (n > 0 && n <= 3) { hud.Count(n.ToString()); Sounds.Play(Sounds.Beep, 0.35f); }
+            else if (n <= 0 && counted > 0 && counted <= 3 && InFight) { hud.Count("Fight!"); Sounds.Play(Sounds.Horn, 0.5f); }
+            counted = n;
+        }
 
         void Advance()
         {
@@ -495,18 +624,19 @@ namespace RuneTrap
             while (tickTime >= Duel.Tick && state == State.Fight && duel != null)
             {
                 tickTime -= Duel.Tick;
-                if (mode == Mode.Wifi) { if (wifi == null) break; wifi.Tick(input.Get(duel), AfterTick); }
-                else if (mode == Mode.Server) { if (Server == null || duel.Over) break; Server.Send(input.Get(duel)); }
-                else if (mission != null) { mission.Step(input.Get(duel)); AfterTick(); }
+                Command mine = input.Get(duel);
+                if (mode == Mode.Server) { if (Server == null) break; Server.Tick(mine); }
+                else if (mode == Mode.Lan) { if (Wifi == null) break; Wifi.Tick(mine); }
+                else if (host != null) host.Step(mine);
+                else if (mission != null) mission.Step(mine);
                 else
                 {
-                    Command mine = input.Get(duel);
                     for (int i = 1; i < duel.Fighters.Count; i++) duel.Fighters[i].Input = bot.Think(duel, duel.Fighters[i]);
                     duel.Fighters[0].Input = mine;
                     duel.Step();
-                    if (mode == Mode.Practice) KeepPracticing();
-                    AfterTick();
+                    KeepPracticing();
                 }
+                AfterTick();
             }
         }
 
@@ -518,18 +648,24 @@ namespace RuneTrap
             me.Mana = me.MaxMana;
             me.Cooldowns[Fighter.UltimateSlot] = Mathf.Min(me.Cooldowns[Fighter.UltimateSlot], 6);
             if (!me.Alive) me.Hp = me.MaxHp;
-            if (duel.Fighters.Count < 2) duel.AddUnit(Random.value < 0.5f ? Monsters.Bonewalker : Monsters.BoneMage, 4, new Power(1.6f, 0.4f), 1, new V2(Random.Range(-4f, 4f), 5));
+            if (duel.Fighters.Count < 3) duel.AddUnit(Random.value < 0.6f ? Monsters.Bonewalker : Monsters.BoneMage, 4, new Power(2.6f, 0.4f), 1, new V2(Random.Range(-5f, 5f), Random.Range(3f, 7f)));
         }
 
         // Shows one new moment of the fight, whether it was calculated here or came over the network.
         void AfterTick()
         {
             if (duel == null || hud == null) return;
-            lastNews = Time.time;
             foreach (Fighter f in duel.Fighters) Show(f).AfterTick(f);
             foreach (DuelEvent e in duel.Events) Show(e);
             fx.Sync(duel);
             arena.SetRing(duel.Radius);
+            if (info != null && info.Round != round)
+            {
+                round = info.Round;
+                foreach (Fighter f in duel.Fighters) Show(f).Snap(f);
+                rig.Jump(Hero, Vector3.zero, Far());
+                hud.Banner("Round " + round, info.Score[0] + " : " + info.Score[1], Ui.Gold, 2);
+            }
             if (!duel.Over || state == State.Ending) return;
             state = State.Ending;
             clock = 1.6f;
@@ -555,11 +691,45 @@ namespace RuneTrap
             FighterView v;
             views.TryGetValue(e.Fighter, out v);
             Vector3 pos = FighterView.Pos(e.Pos);
+            Vector3 off = pos - Hero;
             bool hero = e.Fighter == 0, mine = f != null && f.Team == 0;
+            if (f != null && f.Hidden && !mine && e.Type != Core.EventType.Death) return;         // nothing gives away who hides
             switch (e.Type)
             {
-                case Core.EventType.Swing: if (v != null) v.Swing(false, f.Moving); Sounds.Play(Sounds.Swing, 0.4f); break;
-                case Core.EventType.Shoot: if (v != null) v.Swing(true, f.Moving); Sounds.Play(Sounds.Shoot, 0.35f); break;
+                case Core.EventType.Swing: if (v != null) { v.Swing(false, f.Moving); if (f.Armed) fx.Cast(f, pos, FighterView.Pos(f.Look), Effect.ShieldBash, mine); } Sounds.At(Sounds.Swing, off, 0.5f); break;
+                case Core.EventType.Shoot:
+                    if (v == null) break;
+                    if (!f.Armed) { v.Swing(true, f.Moving); Sounds.At(Sounds.Shoot, off, 0.35f); break; }
+                    GunDef g = Guns.Get((int)e.Amount);
+                    v.Recoil(g);
+                    fx.Gunshot(g, v.Muzzle, FighterView.Pos(f.Look), hero, mine);
+                    Sounds.Gun(g, off, hero);
+                    break;
+                case Core.EventType.Arc:
+                    if (v == null) break;
+                    fx.Zap(f.Armed && e.By != 0 || hero ? v.Muzzle : pos + Vector3.up, pos + Vector3.up, mine ? new Color(0.5f, 0.95f, 1f) : new Color(1f, 0.5f, 0.4f));
+                    break;
+                case Core.EventType.Reload: if (hero) Sounds.Play(Sounds.Reload, 0.5f); else Sounds.At(Sounds.Reload, off, 0.25f); break;
+                case Core.EventType.Swap: if (hero) Sounds.Play(Sounds.Swap, 0.5f); break;
+                case Core.EventType.Trap:
+                    fx.Snap(pos, !mine);
+                    Sounds.At(Sounds.Trap, off, 0.7f);
+                    if (e.By == 0 || hero) fx.Say(pos + Vector3.up * 0.4f, hero ? "Trapped!" : "Rune trap!", hero ? new Color(1f, 0.45f, 0.4f) : Ui.Gold, 1.25f);
+                    break;
+                case Core.EventType.Respawn:
+                    if (v == null) break;
+                    v.Revive(f);
+                    fx.Return(pos, ArenaView.OwnerColor(f.Team == 0 ? 0 : 1));
+                    if (hero) { rig.Jump(pos, Vector3.zero, Far()); Sounds.Play(Sounds.Heal, 0.4f); }
+                    break;
+                case Core.EventType.Capture:
+                    bool ours = e.Fighter == 0;
+                    fx.Captured(pos, ArenaView.OwnerColor(e.Fighter));
+                    string place = info == null || info.Posts.Count < 2 ? "The rune" : "Bell " + (char)('A' + Mathf.Clamp(e.By, 0, 5));
+                    hud.Banner(place + (ours ? " is ours" : " is lost"), "", ours ? MatchHud.Blue : MatchHud.Red, 1.6f);
+                    Sounds.Play(ours ? Sounds.Capture : Sounds.Lose, ours ? 0.5f : 0.3f);
+                    break;
+                case Core.EventType.Pickup: fx.Healing(pos); if (hero) Sounds.Play(Sounds.Pickup, 0.5f); break;
                 case Core.EventType.Windup:
                     if (v != null) v.Windup(e.Effect, e.Amount);
                     fx.Windup(pos, e.Effect, f != null && f.Class.Boss);
@@ -573,12 +743,16 @@ namespace RuneTrap
                 case Core.EventType.Hit:
                     if (f == null) break;
                     float share = e.Amount / f.MaxHp;
-                    Fighter by = duel.Enemy(f);
-                    if (v != null) v.Hurt(by != null ? (pos - Pos(by)).normalized : Vector3.zero, share);
-                    if (e.Amount >= 0.5f) fx.Say(pos, Mathf.CeilToInt(e.Amount).ToString(), hero ? new Color(1f, 0.45f, 0.4f) : mine ? new Color(1f, 0.7f, 0.6f) : new Color(1f, 0.93f, 0.6f), 0.75f + Mathf.Min(0.7f, share * 4));
+                    Fighter by = e.By >= 0 ? duel.Find(e.By) : null;
+                    Vector3 from = by != null && !(by.Hidden && by.Team != 0) ? Pos(by) - pos : Vector3.zero;
+                    if (v != null) v.Hurt(-from.normalized, share);
+                    // In a crowd only the own numbers are shown: what the hero gives and what the hero takes.
+                    bool own = hero || e.By == 0;
+                    if (e.Amount >= 0.5f && (own || info == null)) fx.Damage(e.Fighter, pos, e.Amount, hero ? new Color(1f, 0.45f, 0.4f) : mine ? new Color(1f, 0.7f, 0.6f) : new Color(1f, 0.93f, 0.6f), 0.75f + Mathf.Min(0.7f, share * 4));
                     fx.Hit(pos, share, hero, f.Shield > 0 || f.Has(Status.Fortress));
-                    Sounds.Play(Sounds.Hit, 0.35f + Mathf.Min(0.4f, share * 3));
-                    if (hero) hud.HeroHurt(share);
+                    if (hero) { Sounds.Play(Sounds.Hit, 0.3f + Mathf.Min(0.4f, share * 3)); hud.HeroHurt(share, from); }
+                    else if (e.By == 0) Sounds.At(Sounds.Confirm, Vector3.zero, 0.4f);
+                    else Sounds.At(Sounds.Hit, off, 0.25f + Mathf.Min(0.3f, share * 3));
                     break;
                 case Core.EventType.Heal:
                     fx.Say(pos, "+" + Mathf.CeilToInt(e.Amount), Effects.Life, 0.9f);
@@ -606,6 +780,11 @@ namespace RuneTrap
                     if (v != null) v.Die();
                     if (f != null) fx.Death(pos, f.Class.Boss, f.Class.Boss ? Effects.Gold : Effects.Void);
                     if (f != null && f.Class.Boss) Sounds.Play(Sounds.Horn);
+                    if (f != null && hud.Match != null && (!f.Class.Monster || f.Class.Boss))
+                    {
+                        hud.Match.Fell(duel, e.By, e.Fighter);
+                        if (e.By == 0 && !hero) { fx.Say(pos + Vector3.up * 0.5f, "Takedown", Ui.Gold, 1.2f); Sounds.Play(Sounds.Down, 0.5f); }
+                    }
                     break;
             }
         }
@@ -617,6 +796,8 @@ namespace RuneTrap
         void Finish()
         {
             if (mode == Mode.Practice) { ToPages(Page.Create); return; }
+            if (mode == Mode.Range) { ToPages(Page.Arena); return; }
+            if (info != null) { FinishBattle(null); return; }
             Fighter me = duel.Fighters[0];
             bool won = duel.Winner == 0;
             Progress p = Profile.Hero;
@@ -649,16 +830,8 @@ namespace RuneTrap
                 huntGold += r.Gold;
                 Profile.HuntBest = Mathf.Max(Profile.HuntBest, kills);
             }
-            else
-            {
-                bool real = mode == Mode.Wifi;
-                r.Xp = real ? (won ? 60 : 20) : won ? 30 + 15 * difficulty : 12;
-                r.Gold = real ? (won ? 40 : 10) : won ? 10 + 5 * difficulty : 3;
-                Profile.Pay(r);
-                if (real) { if (won) { Profile.PvpWins++; Profile.Stats[(int)Stat.Duels]++; } else if (duel.Winner == 1) Profile.PvpLosses++; StopNet(); }
-            }
             Profile.Count(me, beaten);
-            int first = won && mode != Mode.Train ? Profile.FirstWin() : 0;
+            int first = won ? Profile.FirstWin() : 0;
             if (first > 0) o.Text += "First win of the day: +" + first + " gold\n";
             Save();
 
@@ -688,9 +861,7 @@ namespace RuneTrap
                 o.Again = won ? "Next mission" : "Try again";
                 o.Next = () => { if (!won) StartMission(done); else ToPages(Page.World); };
             }
-            else if (mode == Mode.Hunt) { o.Again = "Hunt again"; o.Next = StartHunt; }
-            else if (mode == Mode.Wifi) { o.Again = "New opponent"; o.Next = () => ToPages(Page.Arena); }
-            else { o.Again = "Fight again"; o.Next = () => StartTraining(difficulty); }
+            else { o.Again = "Hunt again"; o.Next = StartHunt; }
             o.Lobby = lobby;
             if (chapterEnd) { Action n = o.Next, l = o.Lobby; Line[] talk = Story.ChapterEnd[done / 6]; o.Next = () => { ToPages(Page.World); Screens.Talk(talk, null); }; o.Lobby = o.Next; }
             else if (mode == Mode.Mission && won && r.FirstClear) o.Text += "\n" + Story.AfterMission(done).Who + ": " + Story.AfterMission(done).Text;
@@ -716,21 +887,59 @@ namespace RuneTrap
             else { fx.PhaseChange(p, Effects.Gold); Sounds.Play(Sounds.Horn); }
         }
 
+        // The end of a battle: against bots, in a Wi-Fi room, or online (with the answer of the server).
+        void FinishBattle(ServerMatch online)
+        {
+            Fighter me = duel.Fighters[0];
+            ModeDef m = info.Mode;
+            Js j = online != null ? online.Result : null;
+            bool left = j != null && j["left"].Bool;
+            var points = new int[roster.Length];
+            for (int i = 0; i < points.Length; i++) { Fighter f = duel.Find(i); points[i] = guest != null && i < guest.Points.Length ? guest.Points[i] : f != null ? Battle.Points(f) : 0; }
+            int rank = 0, place = host != null ? host.Battle.Place[0] : j != null ? j["place"].Int : me.Alive ? 1 : info.Left + 1;
+            for (int i = 1; i < points.Length; i++) { Fighter f = duel.Find(i); if (f != null && f.Team == 0 && points[i] > points[0]) rank++; }
+            double score = j != null ? (left ? 0 : j["won"].Bool ? 1 : j["draw"].Bool ? 0.5 : 0) : m.Rule == Rule.Showdown ? (place == 1 ? 1 : 0) : duel.Winner == 0 ? 1 : duel.Winner < 0 && m.TwoSides ? 0.5 : 0;
+            bool won = score == 1, league = mode == Mode.Battle && !Networked, people = false;
+            for (int i = 1; i < bots.Length; i++) { Fighter f = duel.Find(i); if (!bots[i] && f != null && f.Team != 0) people = true; }
+
+            Progress p = Profile.Hero;
+            var o = new Screens.BattleOutcome { Good = won || m.Rule == Rule.Showdown && place <= 3, Info = info, Duel = duel, Bots = bots, Points = points, LevelBefore = p.Level, XpFrom = Share(p) };
+            o.Title = left ? "You left" : m.Rule == Rule.Showdown ? (place == 1 ? "Last one standing" : "Place " + place) : won ? "Victory" : score > 0 ? "Draw" : "Defeat";
+            Reward r = left ? new Reward() : Profile.FinishBattle(m, score, place, rank, me, duel.Time, league);
+            if (!left) Profile.Count(me, 0);
+            if (people) { if (won) Profile.PvpWins++; else if (score == 0) Profile.PvpLosses++; }
+            int first = won ? Profile.FirstWin() : 0;
+            if (first > 0) o.Text = "First win of the day: +" + first + " gold";
+            if (p.Level > o.LevelBefore) o.Text = "Level " + p.Level + "!  " + NewAt(o.LevelBefore, p.Level);
+            o.Reward = r;
+            o.Level = p.Level; o.XpTo = Share(p);
+            if (league && m.Ladder) { o.Ladder = "Bot league"; o.Rating = r.Rating; o.Change = r.Change; }
+            else if (j != null && j["rated"].Bool && !left) { o.Ladder = "Online rating"; o.Rating = j["rating"].Int; o.Change = j["change"].Int; }
+            else o.Note = left ? "Leaving a battle counts as a defeat." : m.Rule == Rule.Raid ? "" : online != null ? (j["friends"].Bool ? "Private room: no rating" : "Not rated: the teams had different numbers of real players") : Networked ? "Wi-Fi room: no rating" : "";
+            Save();
+
+            string key = m.Key;
+            bool lan = mode == Mode.Lan, hosted = mode == Mode.Battle && Networked, friends = online != null && (online.Mode == "host" || online.Mode == "join");
+            if (online != null) { StopNet(); Online.Refresh(); }
+            if (hosted) Room.Again();
+            o.Again = lan || hosted ? "Back to the room" : friends ? "Close" : "Play again";
+            o.Next = () => { ToPages(lan || hosted ? Page.Waiting : Page.Arena); if (lan || hosted || friends) return; if (online != null) StartServer(key, ""); else StartBattle(Modes.Get(key)); };
+            o.Lobby = () => { StopNet(); ToPages(Page.Lobby); };
+            state = State.Result;
+            Time.timeScale = 1;
+            Sounds.Play(o.Good ? Sounds.Win : Sounds.Lose);
+            if (won) Celebrate();
+            Screens.BattleResult(o);
+        }
+
         void FinishServer(ServerMatch s)
         {
+            if (s.Mission == null) { FinishBattle(s); return; }
             Js j = s.Result;
-            bool won = j["won"].Bool, draw = j["draw"].Bool;
-            var o = new Screens.Outcome { Good = won, Title = won ? "Victory" : draw ? "Draw" : "Defeat", Again = s.Mission == null ? "New opponent" : "Try again" };
+            bool won = j["won"].Bool;
+            var o = new Screens.Outcome { Good = won, Title = won ? "Victory" : "Defeat", Again = "Try again" };
             string kind = s.Mode, argument = kind == "trial" ? Array.IndexOf(Season.Trials, s.Mission).ToString() : "";
-            if (s.Mission == null)
-            {
-                int change = j["change"].Int;
-                if (j["mode"].Str == "ranked") o.Text = "Rating " + j["rating"].Int + "  (" + (change >= 0 ? "+" : "") + change + ")\n" + Scoring.Divisions[Scoring.Division(j["rating"].Int)] + "\n";
-                if (j["reason"].Str == "left") o.Text += won ? "The other player left." : "You were away too long.";
-                else if (j["reason"].Str == "surrender" && won) o.Text += "The other player gave up.";
-                if (won) { Profile.PvpWins++; Profile.Stats[(int)Stat.Duels]++; } else if (!draw) Profile.PvpLosses++;
-            }
-            else if (kind == "hunt") { o.Title = "Hunt over"; o.Text = "Bosses beaten: " + j["kills"].Int + "\nYour best hunt of the week counts for the ranking."; }
+            if (kind == "hunt") { o.Title = "Hunt over"; o.Text = "Bosses beaten: " + j["kills"].Int + "\nYour best hunt of the week counts for the ranking."; }
             else { o.Stars = won ? j["stars"].Int : -1; o.Text = kind == "trial" ? (won ? "Score " + j["score"].Int + " / 1000" : Hint()) : won ? "One street is safe. The world defence grows." : Hint(); }
             // The hero still learns from every fight; gold and gear from the server come as season rewards.
             Progress p = Profile.Hero;
@@ -743,9 +952,8 @@ namespace RuneTrap
             Save();
             StopNet();
             Online.Refresh();
-            Page back = s.Mission == null ? Page.Arena : Page.Season;
-            o.Next = () => { ToPages(back); if (kind == "ranked" || kind == "casual" || kind == "trial" || kind == "hunt") StartServer(kind, argument); };
-            o.Lobby = () => ToPages(back);
+            o.Next = () => { ToPages(Page.Season); if (kind != "defense") StartServer(kind, argument); };
+            o.Lobby = () => ToPages(Page.Season);
             End(o);
         }
 
@@ -754,6 +962,7 @@ namespace RuneTrap
         string NewAt(int from, int to)
         {
             ClassInfo c = Classes.Get(Profile.Class);
+            foreach (GunDef g in Guns.All) if (g.Level > from && g.Level <= to) return "New gun in the shop: " + g.Name;
             foreach (Ability a in c.Abilities) if (a.Unlock > from && a.Unlock <= to) return "New skill: " + a.Name;
             if (c.Ultimate.Unlock > from && c.Ultimate.Unlock <= to) return "Your ultimate is ready: " + c.Ultimate.Name;
             if (Classes.PassiveLevel > from && Classes.PassiveLevel <= to) return "Choose a passive skill";
@@ -764,7 +973,7 @@ namespace RuneTrap
 
         string Hint()
         {
-            string[] all = { "Dodge passes through shockwaves.", "Red shapes fill up before they strike. Leave them in time.", "Lure charging enemies into stone to crack their armour.", "Hold a skill to aim it yourself.", "Train skills with dust and upgrade gear with iron.", "Stay out of sight behind cover while your skills recover." };
+            string[] all = { "Two hits from different sides close the rune trap: more damage, and the enemy cannot move.", "Swapping guns is faster than any reload.", "Shots fly over low cover, feet do not.", "Dodge passes through shockwaves.", "Red shapes fill up before they strike. Leave them in time.", "Lure charging enemies into stone to crack their armour.", "Hold a skill to aim it yourself.", "Train skills with dust and upgrade gear with iron.", "Stay out of sight behind cover while your skills recover." };
             return "Tip: " + all[Random.Range(0, all.Length)];
         }
 
@@ -792,11 +1001,13 @@ namespace RuneTrap
             switch (name)
             {
                 case "create": ToPages(Page.Create); break;
+                case "guns": Screens.HeroTab(1); ToPages(Page.Hero); break;
+                case "waiting": ToPages(Page.Lobby); Room = new LanRoom(Mine, 0); WifiCode = "42"; Screens.Open(Page.Waiting); break;
                 case "lobby": ToPages(Page.Lobby); break;
                 case "world": Screens.Select(Profile.Next); ToPages(Page.World); break;
                 case "skills": Screens.HeroTab(0); ToPages(Page.Hero); break;
-                case "equipment": Screens.HeroTab(1); ToPages(Page.Hero); break;
-                case "looks": Screens.HeroTab(3); ToPages(Page.Hero); break;
+                case "equipment": Screens.HeroTab(2); ToPages(Page.Hero); break;
+                case "looks": Screens.HeroTab(4); ToPages(Page.Hero); break;
                 case "shop": ToPages(Page.Shop); break;
                 case "rankings": ToPages(Page.Rankings); break;
                 case "arena": ToPages(Page.Arena); break;
@@ -807,8 +1018,25 @@ namespace RuneTrap
                     PoseFight(0);
                     End(new Screens.Outcome { Good = true, Title = "Victory", Stars = 7, Gold = 120, Iron = 6, Dust = 3, Threads = 2, Xp = 87, Level = 24, LevelBefore = 24, XpFrom = 0.2f, XpTo = 0.55f, Again = "Next mission", Next = delegate { }, Lobby = delegate { }, Text = "First win of the day: +75 gold" });
                     break;
-                default: PoseFight(int.Parse(name.Substring(name.LastIndexOf('-') + 1))); break;
+                case "battle-result": PoseBattle("team", 500); host.Battle.End(0); AfterTick(); FinishBattle(null); break;
+                case "scoreboard": PoseBattle("war", 60); OpenBoard(); break;
+                default:
+                    if (name.StartsWith("battle-")) { string[] part = name.Split('-'); PoseBattle(part[1], int.Parse(part[2])); break; }
+                    PoseFight(int.Parse(name.Substring(name.LastIndexOf('-') + 1)));
+                    break;
             }
+        }
+
+        // Bots play a battle for this many seconds, also for the own hero.
+        void PoseBattle(string key, int seconds)
+        {
+            Random.InitState(key.Length * 100 + 7);
+            StartBattle(Modes.Get(key));
+            host.Battle.Hand(0, true);
+            for (int i = 0; i < seconds * 30 && duel != null && !duel.Over; i++) { host.Step(null); AfterTick(); }
+            // A picture with a living hero says more.
+            for (int i = 0; i < 300 && duel != null && !duel.Over && (!duel.Fighters[0].Alive || Nearest(11) == null); i++) { host.Step(null); AfterTick(); }
+            rig.Jump(Hero, Lean(), Far());
         }
 
         void PoseFight(int index)

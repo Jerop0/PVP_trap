@@ -264,21 +264,19 @@ namespace RuneTrap
         public bool Billing { get { return SignedIn && Shop["billing"].Bool; } }
     }
 
-    // A fight that runs on the server. It shows snapshots, sends buttons and comes back by itself after a lost connection.
+    // A fight that runs on the server: the search, the private room, the battle or trial, and coming back by itself after a lost connection.
     public class ServerMatch
     {
-        public enum Stage { Connecting, Queue, Found, Fight, Done, Failed }
+        public enum Stage { Connecting, Queue, Room, Fight, Done, Failed }
         public Stage State = Stage.Connecting;
-        public readonly string Mode;
-        public Duel Duel;
-        public Mission Mission;             // null for duels
-        public PlayerInfo Foe;
-        public Js Offer = Js.Read("null"), Result = Js.Read("null");
-        public string Room = "", Error = "";
-        public readonly FieldInfo Field = new FieldInfo();
+        public readonly string Mode;            // a battle mode, host, join, trial, defense or hunt
+        public Guest Guest;
+        public Mission Mission;                 // null in battles
+        public Js Search = Js.Read("null"), Lobby = Js.Read("null"), Result = Js.Read("null");
+        public string Error = "";
         public int Ping = -1, Kills;
-        public bool Accepted, Flip, Ranked, NewFight;
-        public float Offline;               // seconds without connection during a fight
+        public bool NewFight, Fresh;            // Fresh: the search or the room changed, draw it again
+        public float Offline, SearchLeft;       // seconds without connection during a fight, seconds until bots join
         readonly Online online;
         readonly string argument;
         readonly PlayerInfo mine;
@@ -293,27 +291,30 @@ namespace RuneTrap
         }
 
         public bool Reconnecting { get { return State == Stage.Fight && Offline > 0.5f; } }
+        // The battle mode, also for private rooms.
+        public string Battle { get { return Guest != null && Guest.Battle != null ? Guest.Battle.Mode.Key : !Lobby.Empty ? Lobby["mode"].Str : Mode; } }
 
-        public void Poll(Action onTick)
+        public void Poll()
         {
             if (closed) return;
             float dt = UnityEngine.Time.unscaledDeltaTime;
+            SearchLeft = Mathf.Max(0, SearchLeft - dt);
             if (link.Open && !sentInfo) { sentInfo = true; link.Send(Msg.Info, mine.Write()); }
             if (link.Open && (ping -= dt) <= 0) { ping = 2; link.Send(Msg.Ping, BitConverter.GetBytes(Environment.TickCount)); }
             byte[] m;
             while (link.Read(out m))
             {
                 quiet = 0;
-                try { Take(m, onTick); }
+                try { Take(m); }
                 catch (Exception e) { Debug.LogWarning("Bad message from the server: " + e.Message); }
             }
             quiet += dt;
-            if (State == Stage.Fight && !Duel.Over && (link.Closed || quiet > 4)) Again(dt);
+            if (State == Stage.Fight && !Guest.Duel.Over && (link.Closed || quiet > 4)) Again(dt);
             else if (State == Stage.Fight) Offline = 0;
             else if (link.Closed && State != Stage.Done && State != Stage.Failed) { State = Stage.Failed; if (Error == "") Error = "The connection was lost. Try again."; }
         }
 
-        // The server keeps the place for 20 seconds.
+        // The server keeps the place for 20 seconds; a bot plays meanwhile.
         void Again(float dt)
         {
             Offline += dt;
@@ -325,24 +326,19 @@ namespace RuneTrap
             quiet = 0;
         }
 
-        void Take(byte[] m, Action onTick)
+        void Take(byte[] m)
         {
             var type = (Msg)m[0];
             var r = new System.IO.BinaryReader(new System.IO.MemoryStream(m, 1, m.Length - 1));
             switch (type)
             {
                 case Msg.Pong: Ping = Mathf.Clamp(Environment.TickCount - BitConverter.ToInt32(m, 1), 0, 9999); break;
-                case Msg.Queue: State = Stage.Queue; Room = Json(m)["room"].Str; break;
-                case Msg.Found: State = Stage.Found; Offer = Json(m); break;
+                case Msg.Queue: State = Stage.Queue; Search = Json(m); SearchLeft = Search["seconds"].Int; Fresh = true; break;
+                case Msg.Lobby: State = Stage.Room; Lobby = Json(m); Fresh = true; break;
                 case Msg.Notice: Error = Json(m)["text"].Str; State = Stage.Failed; break;
                 case Msg.Result: Result = Json(m); State = Stage.Done; break;
                 case Msg.Start: Begin(r); break;
-                case Msg.Snapshot:
-                    if (Duel == null) break;
-                    Offline = 0;
-                    Codec.Read(Duel, r, Flip, Field);
-                    onTick();
-                    break;
+                case Msg.Snapshot: if (Guest != null) { Offline = 0; Guest.Snapshot(r); } break;
             }
         }
 
@@ -351,31 +347,68 @@ namespace RuneTrap
         void Begin(System.IO.BinaryReader r)
         {
             int kind = r.ReadByte();
-            Flip = r.ReadByte() == 1;
-            int index = r.ReadByte();
-            Kills = r.ReadByte();
-            bool resumed = r.ReadBoolean();
-            Build me = Build.Fair(mine.Class, mine.Loadout);
-            if (kind == 0)
-            {
-                Ranked = index == 1;
-                Foe = PlayerInfo.Read(r);
-                Duel = new Duel(me, Build.Fair(Foe.Class, Foe.Loadout), Arenas.Court, 0);
-            }
+            bool again = State == Stage.Fight && kind == 4;
+            if (kind == 4) { Guest = new Guest(r); Mission = null; }
             else
             {
+                int index = r.ReadByte();
+                Kills = r.ReadByte();
+                again = r.ReadBoolean() && State == Stage.Fight;
                 Mission = kind == 1 ? Season.Trials[index] : kind == 2 ? Season.Defense : Missions.Hunt(Kills, NetConfig.DuelLevel, index);
-                Duel = new Duel(me, null, Mission.Arena, RuneTrap.Core.Duel.NoRing);
+                Guest = new Guest(Build.Fair(mine.Class, mine.Loadout), Mission.Arena);
             }
             State = Stage.Fight;
             Offline = 0;
-            NewFight = !resumed || Duel.Time == 0;
+            NewFight = !again;
         }
 
-        public void Accept() { Accepted = true; link.Send(Msg.Accept, new byte[0]); }
+        public void Tick(Command c) { link.Send(Msg.Command, Guest.Tick(c)); }
+        public void StartRoom() { link.Send(Msg.Accept, new byte[0]); }
+        public void ChangeRoom(int mode) { link.Send(Msg.Lobby, new[] { (byte)mode }); }
         public void Surrender() { link.Send(Msg.Surrender, new byte[0]); }
-        public void Send(Command c) { link.Send(Msg.Command, CommandCodec.Write(c), c.Cast == 0); }
         public void Close() { if (closed) return; closed = true; link.Close(); }
+    }
+
+    // A place in the Wi-Fi room of a friend.
+    public class WifiGuest
+    {
+        public readonly Link Link;
+        public Guest Guest;
+        public ModeDef Mode;
+        public readonly List<string> Names = new List<string>();
+        public bool NewFight, Fresh, WrongVersion;
+        readonly PlayerInfo mine;
+        bool sentInfo;
+
+        public WifiGuest(Link link, PlayerInfo mine) { Link = link; this.mine = mine; }
+
+        public void Poll()
+        {
+            if (Link.State == Link.Status.Ready && !sentInfo) { sentInfo = true; Link.Send(Msg.Info, mine.Write()); }
+            byte[] m;
+            while (Link.Read(out m))
+            {
+                var r = new System.IO.BinaryReader(new System.IO.MemoryStream(m, 1, m.Length - 1));
+                try
+                {
+                    if (m[0] == (byte)Msg.Lobby)
+                    {
+                        string[] p = Encoding.UTF8.GetString(m, 1, m.Length - 1).Split('|');
+                        Mode = Modes.Get(int.Parse(p[0]));
+                        Names.Clear();
+                        for (int i = 1; i < p.Length; i++) Names.Add(p[i]);
+                        Fresh = true;
+                    }
+                    else if (m[0] == (byte)Msg.Start) { r.ReadByte(); Guest = new Guest(r); NewFight = true; }
+                    else if (m[0] == (byte)Msg.Snapshot && Guest != null) Guest.Snapshot(r);
+                    else if (m[0] == (byte)Msg.Notice) WrongVersion = true;
+                }
+                catch (VersionException) { WrongVersion = true; Link.Close(); }
+                catch (Exception e) { Debug.LogWarning("Bad message from the host: " + e.Message); Link.Close(); }
+            }
+        }
+
+        public void Tick(Command c) { Link.Send(Msg.Command, Guest.Tick(c)); }
     }
 
     // "Sign in with Google" through Android's Credential Manager. See Assets/Plugins/Android/GoogleLogin.java.

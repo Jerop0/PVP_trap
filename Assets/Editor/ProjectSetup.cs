@@ -20,6 +20,7 @@ public class ModelRules : AssetPostprocessor
         m.animationType = hero ? ModelImporterAnimationType.Legacy : ModelImporterAnimationType.None;
         m.importAnimation = hero;
         m.importCameras = m.importLights = false;
+        m.isReadable = hero;        // the parts of a character are joined into one mesh when the game starts
     }
 }
 

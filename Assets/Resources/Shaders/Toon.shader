@@ -1,4 +1,4 @@
-// Soft two-step light, a thin rim and a hit flash. Vertex colours tint the scenery that is built in code.
+// Soft two-step light, a thin rim and a hit flash. Vertex colours tint what is built in code; alpha 0 shines by itself.
 Shader "RuneTrap/Toon"
 {
     Properties
@@ -35,9 +35,10 @@ Shader "RuneTrap/Toon"
         void surf (Input IN, inout SurfaceOutput o)
         {
             fixed4 t = tex2D(_MainTex, IN.uv_MainTex) * _Color * IN.color;
+            half shine = saturate(1 - IN.color.a * 2);          // painted with alpha 0: lamps, runes, gun lights
             o.Albedo = lerp(t.rgb, _Flash.rgb, _Flash.a);
             half rim = pow(1 - saturate(dot(normalize(IN.viewDir), o.Normal)), _RimPower);
-            o.Emission = _Emission.rgb * t.rgb + _RimColor.rgb * (rim * _RimColor.a * 0.55) + _Flash.rgb * (_Flash.a * 0.4);
+            o.Emission = (_Emission.rgb + shine * 1.3) * t.rgb + _RimColor.rgb * (rim * _RimColor.a * 0.55) + _Flash.rgb * (_Flash.a * 0.4);
             o.Alpha = 1;
         }
         ENDCG

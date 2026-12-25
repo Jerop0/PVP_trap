@@ -8,7 +8,7 @@ namespace RuneTrap
     // Shots, traps, walls, warnings, impacts and floating numbers. Objects are kept and used again.
     public class Effects
     {
-        public class Number { public Vector3 Pos; public string Text; public Color Color; public float Age, Size; }
+        public class Number { public Vector3 Pos; public string Text; public Color Color; public float Age, Size, Sum; public int Who = -1; }
         class Thing { public int Id; public string Key; public GameObject Obj; public Material Mat; public Transform Extra; public TrailRenderer Trail; public Vector3 Speed; public Effect Effect; public ZoneKind Kind; public bool Shot, Mine; public float Age, Radius, Time, Total, Arm; }
         class Mark { public GameObject Obj; public Material Mat; public float Age, Life, Size, Grow; public Color Color; }
 
@@ -24,6 +24,7 @@ namespace RuneTrap
         readonly List<LineRenderer> bolts = new List<LineRenderer>();
         readonly Transform root = new GameObject("Effects").transform;
         readonly Light flash;
+        readonly Bullets bullets;
         float flashLeft;
         public Color MyTint = Color.white, FoeTint = Color.white;      // bought spell looks; never used for warnings
 
@@ -36,6 +37,7 @@ namespace RuneTrap
             flash.range = 9;
             flash.intensity = 0;
             flash.shadows = LightShadows.None;
+            bullets = new Bullets(root);
         }
 
         public static readonly Color Fire = new Color(1f, 0.5f, 0.12f), Ice = new Color(0.45f, 0.85f, 1f), Life = new Color(0.3f, 1f, 0.65f), Storm = new Color(0.65f, 0.75f, 1f), Poison = new Color(0.55f, 0.9f, 0.25f),
@@ -46,7 +48,7 @@ namespace RuneTrap
             switch (e)
             {
                 case Effect.Fireball: case Effect.Meteor: case Effect.MeteorRain: case Effect.CinderStep: case Effect.FlameFan: case Effect.EmberSeal: case Effect.SolarCollapse:
-                case Effect.FireTornado: case Effect.BurnGround: case Effect.FireBarrier: case Effect.FlameSectors: return Fire;
+                case Effect.FireTornado: case Effect.BurnGround: case Effect.FireBarrier: case Effect.FlameSectors: case Effect.Grenade: return Fire;
                 case Effect.FrostBolt: case Effect.IceSpikes: case Effect.IceBurst: case Effect.IceClones: return Ice;
                 case Effect.Heal: case Effect.SpiritTotem: case Effect.SpiritLink: case Effect.MendAlly: return Life;
                 case Effect.Gust: case Effect.StormThread: case Effect.AncestralStorm: return Storm;
@@ -54,7 +56,7 @@ namespace RuneTrap
                 case Effect.Portal: case Effect.VoidLance: case Effect.BreakFloor: case Effect.Teleport: case Effect.Summon: return Void;
                 case Effect.PoisonPool: case Effect.ToxicBurst: case Effect.HealingRoots: case Effect.Ambush: return Poison;
                 case Effect.TripleShot: case Effect.Roll: case Effect.Snare: case Effect.SnareField: case Effect.PiercingArrow: case Effect.HuntersMark: case Effect.ArrowVolley: case Effect.FalconDive: return Leaf;
-                case Effect.ShieldUp: case Effect.Citadel: case Effect.Counterguard: case Effect.Charge: case Effect.Whirl: case Effect.ShieldBash: case Effect.IronHook: return Gold;
+                case Effect.ShieldUp: case Effect.Citadel: case Effect.Counterguard: case Effect.Charge: case Effect.Whirl: case Effect.ShieldBash: case Effect.IronHook: case Effect.RuneSnap: return Gold;
                 default: return Steel;
             }
         }
@@ -110,8 +112,10 @@ namespace RuneTrap
         public void Sync(Duel d)
         {
             seen.Clear();
+            bullets.Sync(d, Puff);
             foreach (Shot s in d.Shots)
             {
+                if (s.Gun != null) continue;
                 seen.Add(s.Id);
                 Thing t;
                 Vector3 pos = Pos(s.Pos) + Vector3.up;
@@ -204,6 +208,7 @@ namespace RuneTrap
                     if (z.Effect == Effect.FireBarrier) return Take(k, () => Ground(k, null, "wall", Glowing(new Color(1f, 0.55f, 0.35f), new Color(0.8f, 0.2f, 0.02f))));
                     return Take(k, () => Ground(k, null, "wall", Glowing(new Color(0.95f, 0.88f, 1f), new Color(0.12f, 0.06f, 0.22f))));
                 case ZoneKind.Meteor:
+                    if (z.Effect == Effect.Grenade) return Take(k, () => { Thing t = Ground(k, Warn(mine, 0, Friendly), "ember", Look.Glow(new Color(1f, 0.6f, 0.25f))); t.Trail = t.Extra.gameObject.AddComponent<TrailRenderer>(); t.Trail.sharedMaterial = Look.Glow(Color.white, Art.Soft); t.Trail.time = 0.25f; t.Trail.startWidth = 0.35f; t.Trail.endWidth = 0; t.Trail.startColor = new Color(1f, 0.5f, 0.15f, 0.8f); t.Trail.endColor = new Color(1f, 0.3f, 0.1f, 0); t.Trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; return t; });
                     bool rock = z.Effect == Effect.Meteor || z.Effect == Effect.MeteorRain || z.Effect == Effect.RockFall;
                     return Take(k, () =>
                     {
@@ -260,6 +265,16 @@ namespace RuneTrap
                     if (t.Extra != null)
                     {
                         float left = z.Time / Mathf.Max(0.01f, z.Total);
+                        if (z.Effect == Effect.Grenade)
+                        {
+                            // Thrown in a high arc from the gun to the spot.
+                            o.position = pos;
+                            o.localScale = new Vector3(size, size, size);
+                            t.Extra.position = Pos(z.Pos) + Pos(z.Dir) * left + Vector3.up * (0.2f + left * 0.9f + 4 * left * (1 - left) * Mathf.Min(3.2f, 0.9f + z.Dir.Len * 0.22f));
+                            t.Extra.localScale = Vector3.one * (0.3f / size);
+                            if (t.Age <= 0) t.Trail.Clear();
+                            return;
+                        }
                         if (z.Effect == Effect.SolarCollapse) { t.Extra.localPosition = Vector3.up * 1.6f; t.Extra.localScale = Vector3.one * (0.25f + 0.55f * (1 - left)); }
                         else { t.Extra.localPosition = new Vector3(left * 3, left * 9, left * 2) / size; t.Extra.localScale = Vector3.one * (Mathf.Min(1.5f, size * 0.7f) / size); }
                     }
@@ -371,6 +386,15 @@ namespace RuneTrap
                     }
                     Flash(pos, c, big ? 4.5f : 2.5f);
                     break;
+                case Effect.Grenade:
+                    Dust.Burst(Kind.Flame, pos + Vector3.up * 0.4f, 20, c, r * 2.6f, 1f, 0.42f, 0.4f, r * 0.25f);
+                    Dust.Burst(Kind.Spark, pos + Vector3.up * 0.4f, 12, Gold, r * 4, 0.26f, 0.45f);
+                    Dust.Burst(Kind.Smoke, pos + Vector3.up * 0.4f, 7, new Color(0.2f, 0.17f, 0.17f, 0.45f), 1.4f, 1.4f, 0.8f, 0.4f, r * 0.35f);
+                    Dust.One(Kind.Ring, pos + Vector3.up * 0.15f, Vector3.zero, c, r * 2.4f, 0.3f);
+                    Decal(Art.Scorch, false, pos, r * 0.9f, new Color(0.06f, 0.03f, 0.02f, 0.7f), 3);
+                    Shake = Mathf.Max(Shake, 0.35f);
+                    Flash(pos, c, 3);
+                    break;
                 case Effect.Slam: case Effect.RockFall: case Effect.Citadel:
                     Color stone = new Color(0.55f, 0.52f, 0.5f);
                     Dust.Burst(Kind.Shard, pos + Vector3.up * 0.2f, 20, stone, r * 2.4f, 0.3f, 0.7f, 0.2f, r * 0.4f);
@@ -418,36 +442,79 @@ namespace RuneTrap
             }
         }
 
+        // ---------------- guns ----------------
+
+        void Puff(Vector3 pos, Color c) { Dust.One(Kind.Glow, pos, Vector3.zero, c, 0.4f, 0.1f); if (Random.value < 0.6f) Dust.Burst(Kind.Spark, pos, 2, c, 2.4f, 0.15f, 0.16f); }
+
+        // The flash at the muzzle. Own shots are the strongest; twenty heroes must not cover the screen in light.
+        public void Gunshot(GunDef g, Vector3 muzzle, Vector3 ahead, bool own, bool mine)
+        {
+            Color c = Bullets.ColorOf(g, own, mine);
+            float big = g.Kind == GunKind.Pellets || g.Kind == GunKind.Lob || g.Kind == GunKind.Rail ? 1.5f : g.Damage > 12 ? 1.2f : 0.8f;
+            Dust.One(Kind.Glow, muzzle, ahead * 1.5f, c, 0.75f * big, 0.07f);
+            Dust.One(Kind.Spark, muzzle + ahead * 0.12f, ahead * 2, Color.Lerp(c, Color.white, 0.5f), 0.95f * big, 0.06f);
+            if (big > 1.3f)
+            {
+                Dust.Burst(Kind.Spark, muzzle, own ? 8 : 4, c, 4.5f, 0.2f, 0.18f);
+                Dust.One(Kind.Smoke, muzzle, ahead + Vector3.up * 0.5f, new Color(0.75f, 0.75f, 0.8f, 0.35f), 0.8f, 0.5f);
+                if (own) { Shake = Mathf.Max(Shake, 0.22f); Flash(muzzle - Vector3.up, c, 1.6f); }
+            }
+        }
+
+        public void Zap(Vector3 a, Vector3 b, Color c) { Line(a, b, c, 0.16f, 0.2f); Dust.Burst(Kind.Spark, b, 3, c, 3, 0.2f, 0.18f); }
+
+        // The rune trap closes around its victim.
+        public void Snap(Vector3 pos, bool mine)
+        {
+            Color c = mine ? Gold : new Color(1f, 0.4f, 0.3f);
+            Decal(Art.Runes, true, pos, 1.7f, c, 0.9f);
+            Dust.Circle(Kind.Glow, pos + Vector3.up * 0.2f, 1.5f, 22, c, 0.4f, 7, 0.35f, 0.24f);
+            for (int i = 0; i < 6; i++) { Vector3 d = Quaternion.Euler(0, i * 60, 0) * Vector3.forward; Line(pos + d * 1.3f + Vector3.up * 0.1f, pos + d * 0.25f + Vector3.up * 1.5f, c, 0.3f, 0.12f); }
+            Dust.One(Kind.Ring, pos + Vector3.up * 0.8f, Vector3.zero, c, 2.6f, 0.3f);
+            Flash(pos, c, 2.4f);
+            Shake = Mathf.Max(Shake, 0.35f);
+        }
+
+        public void Captured(Vector3 pos, Color c) { Decal(Art.Runes, true, pos, 3, c, 1.2f, 1); Dust.Circle(Kind.Glow, pos, 2.6f, 26, c, 3, 0, 0.35f, 0.9f); Dust.One(Kind.Ring, pos + Vector3.up * 0.2f, Vector3.zero, c, 6.5f, 0.5f); }
+        public void Return(Vector3 pos, Color c) { Dust.Circle(Kind.Glow, pos, 0.8f, 16, c, 3, 0, 0.35f, 0.7f); Dust.One(Kind.Ring, pos + Vector3.up * 0.15f, Vector3.zero, c, 2.6f, 0.4f); }
+
         readonly List<Thing> spikes = new List<Thing>();
         int nextBolt;
         readonly List<float> boltTime = new List<float>();
 
         void Bolt(Vector3 to, float height)
         {
-            if (bolts.Count < 6)
+            Line(to + Vector3.up * height + Random.insideUnitSphere, to, new Color(0.75f, 0.85f, 1f), 0.14f, 0.3f);
+            Dust.Burst(Kind.Spark, to, 8, Storm, 4, 0.25f, 0.25f);
+        }
+
+        // A jagged line that is gone after a moment.
+        void Line(Vector3 from, Vector3 to, Color color, float seconds, float width)
+        {
+            if (bolts.Count < 24)
             {
                 LineRenderer l = new GameObject("Bolt").AddComponent<LineRenderer>();
                 l.transform.SetParent(root, false);
-                l.sharedMaterial = Look.Glow(new Color(0.75f, 0.85f, 1f), Art.Soft);
+                l.sharedMaterial = Look.Glow(Color.white, Art.Soft);
                 l.positionCount = 7;
-                l.widthMultiplier = 0.3f;
                 l.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 bolts.Add(l);
                 boltTime.Add(0);
             }
             int n = nextBolt++ % bolts.Count;
-            Vector3 from = to + Vector3.up * height + Random.insideUnitSphere;
-            for (int i = 0; i < 7; i++) bolts[n].SetPosition(i, Vector3.Lerp(from, to, i / 6f) + (i > 0 && i < 6 ? Random.insideUnitSphere * 0.35f : Vector3.zero));
+            float loose = Mathf.Min(0.35f, (to - from).magnitude * 0.07f);
+            for (int i = 0; i < 7; i++) bolts[n].SetPosition(i, Vector3.Lerp(from, to, i / 6f) + (i > 0 && i < 6 ? Random.insideUnitSphere * loose : Vector3.zero));
+            bolts[n].widthMultiplier = width;
+            bolts[n].startColor = bolts[n].endColor = color;
             bolts[n].enabled = true;
-            boltTime[n] = 0.14f;
-            Dust.Burst(Kind.Spark, to, 8, Storm, 4, 0.25f, 0.25f);
+            boltTime[n] = seconds;
         }
 
         public void Hit(Vector3 pos, float share, bool hero, bool shielded)
         {
             Vector3 at = pos + Vector3.up * 0.95f;
-            if (shielded) { Dust.Burst(Kind.Spark, at, 8, Gold, 4, 0.22f, 0.25f); return; }
-            Dust.Burst(Kind.Spark, at, 4 + (int)(share * 60), hero ? new Color(1f, 0.45f, 0.35f) : new Color(1f, 0.92f, 0.7f), 4.5f, 0.24f, 0.28f);
+            if (shielded) { Dust.Burst(Kind.Spark, at, 4, Gold, 4, 0.22f, 0.25f); return; }
+            Dust.Burst(Kind.Spark, at, 2 + (int)(share * 60), hero ? new Color(1f, 0.45f, 0.35f) : new Color(1f, 0.92f, 0.7f), 4.5f, 0.24f, 0.28f);
             if (share > 0.12f) { Dust.One(Kind.Ring, at, Vector3.zero, Color.white * 0.8f, 1.6f, 0.18f); Shake = Mathf.Max(Shake, hero ? 0.5f : 0.25f); }
         }
 
@@ -476,11 +543,30 @@ namespace RuneTrap
             Numbers.Add(new Number { Pos = pos, Text = text, Color = color, Size = size });
         }
 
+        // Quick hits on the same enemy add up in one number.
+        public void Damage(int who, Vector3 pos, float amount, Color color, float size)
+        {
+            for (int i = Numbers.Count - 1; i >= 0; i--)
+            {
+                Number n = Numbers[i];
+                if (n.Who != who || n.Age > 0.4f || n.Color != color) continue;
+                n.Sum += amount;
+                n.Text = Mathf.CeilToInt(n.Sum).ToString();
+                n.Size = Mathf.Min(1.6f, Mathf.Max(n.Size, size) + 0.03f);
+                n.Age = Mathf.Min(n.Age, 0.12f);
+                return;
+            }
+            Say(pos, Mathf.CeilToInt(amount).ToString(), color, size);
+            Numbers[Numbers.Count - 1].Who = who;
+            Numbers[Numbers.Count - 1].Sum = amount;
+        }
+
         // ---------------- every frame ----------------
 
-        public void Draw(bool moving)
+        public void Draw(bool moving, Vector3 eye)
         {
             float dt = Time.deltaTime;
+            bullets.Draw(moving, eye);
             foreach (Thing t in live.Values)
             {
                 t.Age += dt;
@@ -507,6 +593,7 @@ namespace RuneTrap
                 {
                     case ZoneKind.Meteor:
                         if (t.Extra == null) break;
+                        if (t.Effect == Effect.Grenade) { t.Extra.Rotate(500 * dt, 200 * dt, 0); if (Particles.Now(30)) Dust.One(Kind.Flame, t.Extra.position, Vector3.zero, Fire, 0.4f, 0.25f); break; }
                         t.Extra.Rotate(200 * dt, 90 * dt, 0);
                         if (t.Effect == Effect.SolarCollapse) { if (Particles.Now(80)) Dust.Circle(Kind.Glow, p + Vector3.up * 1.4f, r, 1, Fire, 0.3f, r * 2.2f, 0.4f, 0.45f); }
                         else if (t.Effect != Effect.RockFall && Particles.Now(60)) Dust.One(Kind.Flame, t.Extra.position, Vector3.up * 2, Fire, 1, 0.4f);
@@ -581,6 +668,7 @@ namespace RuneTrap
             foreach (Mark m in marks) { m.Obj.SetActive(false); oldMarks.Push(m); }
             foreach (LineRenderer l in bolts) l.enabled = false;
             live.Clear(); spikes.Clear(); marks.Clear(); Numbers.Clear();
+            bullets.Clear();
             Dust.Clear();
             flash.intensity = 0;
             Shake = 0;

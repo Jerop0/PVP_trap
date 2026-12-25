@@ -14,6 +14,7 @@ namespace RuneTrap
         public static float CameraSpeed { get { return PlayerPrefs.GetFloat("set.cam", 1f); } set { PlayerPrefs.SetFloat("set.cam", value); } }
         public static bool Calm { get { return PlayerPrefs.GetInt("set.calm", 0) == 1; } set { PlayerPrefs.SetInt("set.calm", value ? 1 : 0); } }      // less motion, no shaking
         public static bool LeftHanded { get { return PlayerPrefs.GetInt("set.left", 0) == 1; } set { PlayerPrefs.SetInt("set.left", value ? 1 : 0); } }
+        public static bool AutoFire { get { return PlayerPrefs.GetInt("set.auto", 0) == 1; } set { PlayerPrefs.SetInt("set.auto", value ? 1 : 0); } }      // shoots by itself at enemies in reach
         public static bool Thirty { get { return PlayerPrefs.GetInt("set.30", 0) == 1; } set { PlayerPrefs.SetInt("set.30", value ? 1 : 0); Apply(); } }
 
         static float slow;      // seconds of bad frame times in automatic mode

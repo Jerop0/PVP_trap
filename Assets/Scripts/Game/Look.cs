@@ -23,6 +23,8 @@ namespace RuneTrap
             return new Material(Get("Toon", "Standard")) { color = color, mainTexture = texture };
         }
 
+        public static Material Grass() { return new Material(Get("Grass", "Standard")); }
+
         // Adds light: fire, magic, sparks.
         public static Material Glow(Color color, Texture texture = null) { return new Material(Get("FxAdd", "Sprites/Default")) { color = color, mainTexture = texture }; }
         // Normal see-through: smoke, dust, shadows, marks on the ground.

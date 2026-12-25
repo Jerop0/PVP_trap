@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace RuneTrap
 {
-    // Follows the hero, keeps the nearest danger in view, and shakes only a little.
+    // Follows the hero, looks ahead to where the gun points, and shakes only a little.
     public class CameraRig
     {
         public readonly Camera Cam;
@@ -11,22 +11,14 @@ namespace RuneTrap
 
         public CameraRig(Camera c) { Cam = c; c.fieldOfView = 42; c.nearClipPlane = 0.3f; c.farClipPlane = 90; }
 
-        public void Jump(Vector3 hero, Vector3 foe) { focus = Aim(hero, foe); back = Distance(hero, foe); speed = Vector3.zero; shake = 0; Place(); }
+        // lean: where the view moves to, seen from the hero. far: distance of the camera.
+        public void Jump(Vector3 hero, Vector3 lean, float far) { focus = hero + lean + Vector3.forward * 0.6f; back = far; speed = Vector3.zero; shake = 0; Place(); }
 
-        static Vector3 Aim(Vector3 hero, Vector3 foe)
-        {
-            Vector3 to = foe - hero;
-            // The hero stays near the middle; the view leans towards the enemy.
-            return hero + Vector3.ClampMagnitude(to * 0.4f, 3.6f) + Vector3.forward * 0.6f;
-        }
-
-        static float Distance(Vector3 hero, Vector3 foe) { return Mathf.Lerp(13.5f, 19f, Mathf.InverseLerp(4, 14, (foe - hero).magnitude)); }
-
-        public void Follow(Vector3 hero, Vector3 foe, float newShake, bool heavy)
+        public void Follow(Vector3 hero, Vector3 lean, float far, float newShake)
         {
             float dt = Time.deltaTime, calm = Settings.Calm ? 1.8f : 1;
-            focus = Vector3.SmoothDamp(focus, Aim(hero, foe), ref speed, 0.16f * calm / Mathf.Max(0.3f, Settings.CameraSpeed), 60, Mathf.Max(0.0001f, dt));
-            back = Mathf.Lerp(back, Distance(hero, foe) + (heavy ? 1.2f : 0), 1 - Mathf.Exp(-2.2f * dt / calm));
+            focus = Vector3.SmoothDamp(focus, hero + lean + Vector3.forward * 0.6f, ref speed, 0.2f * calm / Mathf.Max(0.3f, Settings.CameraSpeed), 60, Mathf.Max(0.0001f, dt));
+            back = Mathf.Lerp(back, far, 1 - Mathf.Exp(-2.4f * dt / calm));
             shake = Settings.Calm ? 0 : Mathf.Max(Mathf.Max(0, shake - dt * 2.2f), newShake);
             Place();
         }

@@ -12,6 +12,8 @@ namespace RuneTrap
         readonly List<int> tris = new List<int>();
         public Matrix4x4 At = Matrix4x4.identity;
         public Color Color = Color.white;
+        public bool FlatUv;                 // flowing water: the same texture point everywhere, so the shader draws no round edge
+        public bool Any { get { return tris.Count > 0; } }
         System.Random rng = new System.Random(1);
 
         public MeshBuilder Seed(int s) { rng = new System.Random(s); return this; }
@@ -26,10 +28,18 @@ namespace RuneTrap
             int i = points.Count;
             points.Add(a); points.Add(b); points.Add(c);
             for (int k = 0; k < 3; k++) { normals.Add(n); colors.Add(Color); tris.Add(i + k); }
+            if (FlatUv) { for (int k = 0; k < 3; k++) uvs.Add(new Vector2(0.5f, 0.5f)); return; }
             uvs.Add(new Vector2(a.x, a.z + a.y)); uvs.Add(new Vector2(b.x, b.z + b.y)); uvs.Add(new Vector2(c.x, c.z + c.y));
         }
 
-        public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d) { Tri(a, b, c); Tri(a, c, d); }
+        public bool SheetUv;                // every quad shows the whole texture, "up" from a to b
+        public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+        {
+            Tri(a, b, c); Tri(a, c, d);
+            if (!SheetUv) return;
+            int n = uvs.Count - 6;
+            uvs[n] = uvs[n + 3] = new Vector2(0, 0); uvs[n + 1] = new Vector2(0, 1); uvs[n + 2] = uvs[n + 4] = new Vector2(1, 1); uvs[n + 5] = new Vector2(1, 0);
+        }
         public void Both(Vector3 a, Vector3 b, Vector3 c) { Tri(a, b, c); Tri(a, c, b); }
 
         // taper: size of the top compared to the bottom
@@ -262,6 +272,24 @@ namespace RuneTrap
                 case "pedestal":
                     b.Color = new Color(0.34f, 0.38f, 0.5f); b.Tube(Vector3.zero, 0.18f, 1.75f, 1.6f, 12); b.Color = new Color(0.44f, 0.48f, 0.62f); b.Tube(new Vector3(0, 0.18f, 0), 0.12f, 1.45f, 1.35f, 12);
                     b.Color = Gold; b.Hoop(new Vector3(0, 0.3f, 0), 1.12f, 0.07f, 0.02f, 32);
+                    break;
+                case "warbell":
+                    b.Color = Gold; b.Tube(new Vector3(0, -0.55f, 0), 0.22f, 0.66f, 0.5f, 12); b.Tube(new Vector3(0, -0.33f, 0), 0.62f, 0.5f, 0.3f, 12); b.Tube(new Vector3(0, 0.29f, 0), 0.16f, 0.3f, 0.12f, 12); b.Hoop(new Vector3(0, -0.4f, 0), 0.56f, 0.06f, 0.07f, 12);
+                    b.Color = Dark; b.Tube(new Vector3(0, 0.44f, 0), 0.2f, 0.06f, 0.06f, 6); b.Rock(new Vector3(0, -0.62f, 0), Vector3.one * 0.24f, 0.05f);
+                    b.Color = new Color(1f, 0.95f, 0.8f, 0); b.Hoop(new Vector3(0, -0.12f, 0), 0.42f, 0.05f, 0.09f, 12);
+                    break;
+                case "runestone":
+                    b.Color = new Color(0.92f, 0.95f, 1f, 0); b.Crystal(new Vector3(0, -0.6f, 0), 1.3f, 0.36f, Vector3.zero);
+                    b.Color = Dark; for (int i = 0; i < 3; i++) { b.Move(Vector3.zero, Quaternion.Euler(0, i * 120, 16), Vector3.one); b.Hoop(new Vector3(0, -0.04f, 0), 0.62f, 0.07f, 0.08f, 18); }
+                    break;
+                case "beam":            // a column of light made of two crossed sheets
+                    b.Color = Color.white; b.SheetUv = true;
+                    b.Quad(new Vector3(-0.45f, 0, 0), new Vector3(-0.45f, 8, 0), new Vector3(0.45f, 8, 0), new Vector3(0.45f, 0, 0));
+                    b.Quad(new Vector3(0, 0, -0.45f), new Vector3(0, 8, -0.45f), new Vector3(0, 8, 0.45f), new Vector3(0, 0, 0.45f));
+                    break;
+                case "health":
+                    b.Color = new Color(0.4f, 1f, 0.62f, 0); b.Box(Vector3.zero, new Vector3(0.62f, 0.2f, 0.18f)); b.Box(Vector3.zero, new Vector3(0.2f, 0.62f, 0.18f));
+                    b.Color = new Color(0.9f, 0.96f, 1f); b.Box(new Vector3(0, 0, 0), new Vector3(0.7f, 0.27f, 0.1f)); b.Box(new Vector3(0, 0, 0), new Vector3(0.27f, 0.7f, 0.1f));
                     break;
                 default: b.Rock(Vector3.zero, Vector3.one); break;
             }

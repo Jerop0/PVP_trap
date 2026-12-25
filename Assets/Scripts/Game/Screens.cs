@@ -97,14 +97,14 @@ namespace RuneTrap
                 if (go != null) ui.Press(b.GetComponent<Image>(), go);
                 x -= 130;
             };
-            if (Net.SignedIn) coin("runes", new Color(0.6f, 0.75f, 1f), Net.Shop["runes"].Int.ToString(), () => { shopTab = 3; Open(Page.Shop); });
+            if (Net.SignedIn) coin("runes", new Color(0.6f, 0.75f, 1f), Net.Shop["runes"].Int.ToString(), () => { shopTab = 4; Open(Page.Shop); });
             coin("gold", Ui.Gold, P.Gold.ToString(), null);
             if (Now == Page.Hero || Now == Page.Shop) { coin("iron", new Color(0.75f, 0.8f, 0.88f), P.Iron.ToString(), null); coin("dust", new Color(0.7f, 0.55f, 1f), P.Dust.ToString(), null); }
         }
 
         void Navigation()
         {
-            string[] names = { "World", "Arena", "Hero", "Rankings", "Shop" }, icons = { "world", "arena", "hero", "rank", "shop" };
+            string[] names = { "World", "Battles", "Hero", "Rankings", "Shop" }, icons = { "world", "arena", "hero", "rank", "shop" };
             Page[] pages = { Page.World, Page.Arena, Page.Hero, Page.Rankings, Page.Shop };
             RectTransform bar = Ui.At(Ui.Rect("Navigation", body), 0.5f, 0, 0, -12, 900, 74);
             for (int i = 0; i < 5; i++)
@@ -121,6 +121,7 @@ namespace RuneTrap
             get
             {
                 if (P.Hero.Level >= Classes.PassiveLevel && P.Loadout.Passive < 0 || P.Hero.Level >= Classes.TalentLevel && P.Talent1 == 0 || P.Hero.Level >= Classes.Talent2Level && P.Talent2 == 0 || P.Hero.Level >= Classes.FocusLevel && P.Focus == 0) return true;
+                foreach (GunDef g in Guns.All) if (!P.OwnsGun(g.Id) && P.Hero.Level >= g.Level && P.Gold >= g.Price) return true;
                 foreach (Item i in P.Bag) { Item? w = P.WornIn(i.Info.Slot); if (Items.Fits(i.Info, P.Class, P.Hero.Level) && (!w.HasValue || i.Score > w.Value.Score)) return true; }
                 return false;
             }
@@ -315,15 +316,27 @@ namespace RuneTrap
             Button bell = Ui.At(ui.Button(body, "", Ui.Style.Quiet, () => Open(Page.Quests), "gift"), 1, 1, -80, 66, 56, 52);
             if (Waiting > 0) Dot(bell.transform);
 
+            // Play first: one tap to the next battle.
+            ModeDef mode = Chosen;
+            RectTransform play = Ui.At(Ui.Card(body), 1, 1, -16, 126, 404, 212);
+            Ui.At(Ui.Icon(play, ModeIcon(mode), new Color(1f, 0.86f, 0.5f, 0.9f)), 1, 1, -22, 20, 62, 62);
+            Ui.Put(Ui.Title(play, mode.Short, 38, Ui.Gold), 24, 10, 280, 52);
+            Ui.Put(Ui.Label(play, mode.Name, 21, Ui.Text, TextAnchor.MiddleLeft, true), 24, 62, 280, 28);
+            Js online = OnlineRating(mode);
+            int points = Net.SignedIn ? (online.Empty ? Scoring.StartRating : online["rating"].Int) : P.League[mode.Id];
+            Ui.Put(Ui.Label(play, (Net.SignedIn ? "Online" : "Against bots") + (mode.Ladder ? "   " + Scoring.Divisions[Scoring.Division(points)] + "  " + points : ""), 18, Ui.Dim), 24, 90, 350, 26);
+            Ui.At(ui.Button(play, "Play", Ui.Style.Primary, () => Play(mode), "arena", 30), 0, 0, 20, -18, 246, 72);
+            Ui.At(ui.Button(play, "Modes", Ui.Style.Normal, () => Open(Page.Arena), null, 20), 1, 0, -20, -18, 108, 72);
+
             int next = P.Next;
             Mission m = Missions.All[next];
-            RectTransform go = Ui.At(Ui.Card(body), 1, 0.5f, -16, 40, 404, 252);
-            Ui.Put(Ui.Label(go, (P.Finished ? "Story complete" : Missions.Chapters[next / 6]) + "   -   " + P.StarCount + " / 90", 18, Ui.Dim), 24, 14, 356, 26);
-            Ui.Put(Ui.Title(go, m.Name, 27, Ui.Gold), 24, 40, 356, 40);
-            Ui.Put(Ui.Label(go, m.Story, 19, Ui.Text, TextAnchor.UpperLeft), 24, 82, 356, 72);
-            Ui.At(ui.Button(go, "Continue mission", Ui.Style.Primary, () => { selected = next; focusMap = true; Open(Page.World); }, "flag", 24), 0.5f, 0, 0, -20, 360, 72);
+            RectTransform go = Ui.At(Ui.Card(body), 1, 1, -16, 350, 404, 172);
+            Ui.Put(Ui.Label(go, (P.Finished ? "Story complete" : Missions.Chapters[next / 6]) + "   -   " + P.StarCount + " / 90", 17, Ui.Dim), 24, 10, 356, 24);
+            Ui.Put(Ui.Title(go, m.Name, 25, Ui.Gold), 24, 34, 356, 38);
+            Ui.At(ui.Button(go, "Continue mission", Ui.Style.Normal, () => { selected = next; focusMap = true; Open(Page.World); }, "flag", 23), 0.5f, 0, 0, -18, 364, 68);
 
-            Button season = Ui.At(ui.Button(body, "", Ui.Style.Quiet, () => Open(Page.Season)), 1, 0.5f, -16, 222, 404, 84);
+            Today();
+            Button season = Ui.At(ui.Button(body, "", Ui.Style.Quiet, () => Open(Page.Season)), 1, 1, -16, 534, 404, 84);
             Ui.Put(Ui.Icon(season.transform, "bell", Ui.Gold), 16, 20, 44, 44);
             if (Net.SignedIn && !Net.SeasonInfo.Empty)
             {
@@ -340,6 +353,22 @@ namespace RuneTrap
             }
             if (Net.Announcement != "") Ui.At(Ui.Label(body, Net.Announcement, 18, Ui.Gold, TextAnchor.MiddleCenter), 0.5f, 1, -20, 16, 420, 50);
             Navigation();
+        }
+
+        // The three tasks of the day, always in sight.
+        void Today()
+        {
+            RectTransform t = Ui.At(Ui.Box(body, new Color(0.06f, 0.09f, 0.15f, 0.8f), Color.clear), 0, 1, 14, 112, 330, 128);
+            ui.Press(t.GetComponent<Image>(), () => Open(Page.Quests));
+            Ui.Put(Ui.Label(t, "Today", 18, Ui.Gold, TextAnchor.MiddleLeft, true), 16, 6, 200, 24);
+            for (int i = 0; i < 3; i++)
+            {
+                Quest q = Quest.Get(i, Math.Max(0, P.QuestDay));
+                bool done = P.QuestDone(i) >= q.Need, paid = (P.QuestClaimed & (1 << i)) != 0;
+                Ui.Put(Ui.Icon(t, paid ? "check" : done ? "gift" : "star", paid ? Ui.Good : done ? Ui.Gold : new Color(0.35f, 0.43f, 0.55f)), 16, 36 + i * 29, 18, 18);
+                Ui.Put(Ui.Label(t, q.Text, 17, paid ? Ui.Dim : Ui.Text), 44, 32 + i * 29, 220, 26);
+                Ui.Put(Ui.Label(t, P.QuestDone(i) + " / " + q.Need, 16, Ui.Dim, TextAnchor.MiddleRight), 240, 32 + i * 29, 76, 26);
+            }
         }
 
         int Waiting
@@ -534,62 +563,6 @@ namespace RuneTrap
 
         public void Select(int mission) { selected = mission; focusMap = true; }
 
-        // ---------------- arena ----------------
-
-        void ArenaPage(RectTransform all)
-        {
-            Shade(all, 0.82f);
-            Header("Arena");
-            bool on = Net.SignedIn;
-            Js r = Net.SeasonInfo["rating"];
-            int rating = r.Empty ? Scoring.StartRating : r["rating"].Int, games = r["wins"].Int + r["losses"].Int + r["draws"].Int, division = Scoring.Division(rating);
-
-            RectTransform big = Ui.At(Ui.Card(body), 0, 1, 16, 78, 600, 330);
-            Ui.Put(Ui.Title(big, "Ranked duel", 30, Ui.Gold), 26, 16, 360, 44);
-            Ui.Put(Ui.Label(big, "Everybody fights at level 10 without gear. The server is the judge.", 19, Ui.Dim, TextAnchor.UpperLeft), 26, 58, 380, 50);
-            RectTransform badge = Ui.Put(Ui.Rect("Badge", big), 440, 18, 130, 130);
-            Crest(badge, games < Scoring.Placements ? -1 : division);
-            if (on)
-            {
-                Ui.Put(Ui.Label(big, games < Scoring.Placements ? "Placement " + games + " / " + Scoring.Placements : Scoring.Divisions[division] + "   " + rating, 24, Ui.Text, TextAnchor.MiddleLeft, true), 26, 118, 390, 32);
-                Ui.Put(Ui.Label(big, "Wins " + r["wins"].Int + "    Losses " + r["losses"].Int + "    Draws " + r["draws"].Int, 19, Ui.Dim), 26, 152, 390, 26);
-                Ui.Put(Ui.Label(big, "Streak " + r["streak"].Int + "    Best streak " + r["bestStreak"].Int + "    Best rating " + r["peak"].Int, 19, Ui.Dim), 26, 180, 530, 26);
-            }
-            else Ui.Put(Ui.Label(big, Offline, 20, Ui.Text, TextAnchor.UpperLeft), 26, 122, 390, 80);
-            Ui.Enable(Ui.At(ui.Button(big, "Ranked duel", Ui.Style.Primary, () => game.StartServer("ranked", ""), "arena", 25), 0, 0, 24, -22, 330, 76), on);
-            Ui.Enable(Ui.At(ui.Button(big, "Casual duel", Ui.Style.Normal, () => game.StartServer("casual", ""), null, 22), 1, 0, -24, -22, 210, 76), on);
-
-            RectTransform kit = Ui.At(Ui.Card(body), 1, 1, -16, 78, 610, 330);
-            Ui.Put(Ui.Title(kit, "Arena skills", 26, Ui.Text), 24, 14, 400, 40);
-            Ui.Put(Ui.Label(kit, "All skills are open here. Tap a slot, then a skill.", 18, Ui.Dim), 24, 50, 560, 26);
-            SkillPicker(kit, P.Arena, NetConfig.DuelLevel, (slot, a) => P.EquipArena(slot, a), n => P.ArenaPassive(n), 84);
-
-            string[] names = { "Private room", "Same Wi-Fi", "Boss hunt", "Training" };
-            string[] texts = { "Play a friend with a code", "No internet needed", "Best: " + P.HuntBest + " bosses in a row", "A fair duel with a bot" };
-            string[] icons = { "hero", "Gust", "skull", "Shield Up" };
-            Action[] run = { RoomPopup, WifiPopup, HuntPopup, TrainPopup };
-            float w = (Mathf.Max(1100, ((RectTransform)ui.Canvas.transform).rect.width * (ui.Safe.anchorMax.x - ui.Safe.anchorMin.x)) - 32 - 36) / 4;
-            for (int i = 0; i < 4; i++)
-            {
-                Button b = Ui.At(ui.Button(body, "", Ui.Style.Quiet, run[i]), 0, 1, 16 + i * (w + 12), 424, w, 128);
-                Ui.Put(Ui.Icon(b.transform, icons[i], i == 2 ? Ui.Bad : Ui.Gold), 18, 22, 46, 46);
-                Ui.Put(Ui.Label(b.transform, names[i], 23, Ui.Text, TextAnchor.MiddleLeft, true), 78, 18, w - 90, 32);
-                Ui.Put(Ui.Label(b.transform, texts[i], 18, Ui.Dim, TextAnchor.UpperLeft), 78, 50, w - 90, 60);
-                if (i == 0 && !on) b.GetComponent<Image>().color *= new Color(1, 1, 1, 0.5f);
-            }
-            if (on) Ui.At(ui.Button(body, "Last duels", Ui.Style.Quiet, HistoryPopup, null, 19), 0, 1, 16, 566, 190, 52);
-        }
-
-        string Offline { get { return !Net.Configured ? "Online duels open when the game server is running. Wi-Fi duels, boss hunt and training work now." : Net.Busy ? "Connecting..." : Net.Problem != "" ? Net.Problem : "You are offline."; } }
-
-        static void Crest(RectTransform r, int division)
-        {
-            Color c = division < 0 ? Ui.Dim : Look.Rgb(Scoring.DivisionColor[division]);
-            Ui.Fill(Ui.Image(r, Art.Glow, new Color(c.r, c.g, c.b, 0.5f)), -20, -20, -20, -20);
-            Ui.Fill(Ui.Icon(r, "Guardian", c));
-            Ui.Fill(Ui.Icon(r, division >= 5 ? "crown" : "star", Ui.Back), 38, 26, 38, 50);
-        }
-
         int slot;
         // Three slots, six skills and three passives. Used for missions and for the arena.
         void SkillPicker(RectTransform parent, Loadout now, int level, Func<int, int, bool> equip, Func<int, bool> passive, float y)
@@ -623,30 +596,6 @@ namespace RuneTrap
             }
         }
 
-        void RoomPopup()
-        {
-            if (!Net.SignedIn) { Toast(Offline); return; }
-            RectTransform c = Popup(560, 330);
-            Ui.Put(Ui.Title(c, "Private room", 28, Ui.Gold, TextAnchor.MiddleCenter), 20, 20, 520, 42);
-            Ui.Put(ui.Button(c, "Open a room", Ui.Style.Primary, () => { ClosePopup(); game.StartServer("host", ""); }), 40, 80, 480, 66);
-            InputField f = Ui.Put(ui.Field(c, "Code of your friend", false, 5), 40, 164, 290, 60);
-            Ui.Put(ui.Button(c, "Join", Ui.Style.Normal, () => { string code = f.text.Trim(); if (code.Length != 5) { Toast("A room code has 5 letters."); return; } ClosePopup(); game.StartServer("join", code); }), 344, 164, 176, 60);
-            Ui.At(ui.Button(c, "Close", Ui.Style.Quiet, ClosePopup, null, 19), 0.5f, 0, 0, -20, 200, 50);
-        }
-
-        void WifiPopup()
-        {
-            RectTransform c = Popup(560, 360);
-            Ui.Put(Ui.Title(c, "Same Wi-Fi", 28, Ui.Gold, TextAnchor.MiddleCenter), 20, 18, 520, 42);
-            Ui.Put(Ui.Label(c, "Both phones must be in the same Wi-Fi network. For fun only: no rating.", 19, Ui.Dim, TextAnchor.MiddleCenter), 40, 58, 480, 50);
-            Ui.Put(ui.Button(c, "Open a room", Ui.Style.Primary, () => { ClosePopup(); game.HostWifi(); }), 40, 116, 480, 66);
-            InputField f = Ui.Put(ui.Field(c, "Number of your friend", false, 15), 40, 198, 290, 60);
-            f.contentType = InputField.ContentType.DecimalNumber;
-            f.characterValidation = InputField.CharacterValidation.None;
-            Ui.Put(ui.Button(c, "Join", Ui.Style.Normal, () => { ClosePopup(); game.JoinWifi(f.text.Trim()); }), 344, 198, 176, 60);
-            Ui.At(ui.Button(c, "Close", Ui.Style.Quiet, ClosePopup, null, 19), 0.5f, 0, 0, -20, 200, 50);
-        }
-
         void HuntPopup()
         {
             RectTransform c = Popup(620, 330);
@@ -657,42 +606,6 @@ namespace RuneTrap
             Ui.Put(Ui.Label(c, "Your gear, your gold", 17, Ui.Dim, TextAnchor.MiddleCenter), 40, 214, 260, 24);
             Ui.Put(Ui.Label(c, "Level 10 for all, counts for the ranking", 17, Ui.Dim, TextAnchor.MiddleCenter), 310, 214, 280, 24);
             Ui.At(ui.Button(c, "Close", Ui.Style.Quiet, ClosePopup, null, 19), 0.5f, 0, 0, -18, 200, 50);
-        }
-
-        void TrainPopup()
-        {
-            RectTransform c = Popup(560, 270);
-            Ui.Put(Ui.Title(c, "Training", 28, Ui.Gold, TextAnchor.MiddleCenter), 20, 18, 520, 42);
-            Ui.Put(Ui.Label(c, "A random vocation at your level. Gear is switched off.", 19, Ui.Dim, TextAnchor.MiddleCenter), 40, 60, 480, 40);
-            string[] names = { "Easy", "Normal", "Hard" };
-            for (int i = 0; i < 3; i++) { int n = i; Ui.Put(ui.Button(c, names[i], i == 1 ? Ui.Style.Primary : Ui.Style.Normal, () => { ClosePopup(); game.StartTraining(n); }), 30 + i * 170, 112, 160, 66); }
-            Ui.At(ui.Button(c, "Close", Ui.Style.Quiet, ClosePopup, null, 19), 0.5f, 0, 0, -18, 200, 50);
-        }
-
-        void HistoryPopup()
-        {
-            RectTransform c = Popup(760, 560);
-            Ui.Put(Ui.Title(c, "Last duels", 28, Ui.Gold), 28, 16, 500, 42);
-            Ui.At(ui.Button(c, "", Ui.Style.Quiet, ClosePopup, "cross"), 1, 1, -16, 14, 50, 46);
-            RectTransform rows = ScrollIn(c, 24, 72, 712, 464);
-            Text wait = Ui.Put(Ui.Label(rows, "Loading...", 20, Ui.Dim), 8, 8, 400, 30);
-            Net.Get("/v1/matches", j =>
-            {
-                if (wait == null) return;
-                wait.text = j.List.Count == 0 ? "No duels yet." : "";
-                float y = 0;
-                foreach (Js d in j.List)
-                {
-                    RectTransform r = Row(rows, y, 58); y += 64;
-                    double score = d["score"].Num;
-                    Ui.Put(Ui.Label(r, score == 1 ? "Victory" : score == 0 ? "Defeat" : "Draw", 20, score == 1 ? Ui.Good : score == 0 ? Ui.Bad : Ui.Dim, TextAnchor.MiddleLeft, true), 16, 0, 110, 58);
-                    Ui.Put(Ui.Label(r, d["foe"].Str + "  (" + (ClassId)Mathf.Clamp(d["foeVocation"].Int, 0, 3) + ")", 20, Ui.Text), 130, 0, 330, 58);
-                    int ch = d["change"].Int;
-                    Ui.Put(Ui.Label(r, d["mode"].Str == "ranked" ? (ch > 0 ? "+" : "") + ch : d["mode"].Str, 20, ch > 0 ? Ui.Good : ch < 0 ? Ui.Bad : Ui.Dim, TextAnchor.MiddleRight, true), 460, 0, 90, 58);
-                    Ui.Put(Ui.Label(r, d["at"].Date.ToLocalTime().ToString("d MMM HH:mm"), 17, Ui.Dim, TextAnchor.MiddleRight), 556, 0, 140, 58);
-                }
-                rows.sizeDelta = new Vector2(0, y);
-            }, e => { if (wait != null) wait.text = Online.Words(e); });
         }
 
         ScrollRect list;
@@ -709,48 +622,6 @@ namespace RuneTrap
             r.anchorMin = new Vector2(0, 1); r.anchorMax = Vector2.one; r.pivot = new Vector2(0.5f, 1);
             r.sizeDelta = new Vector2(-6, h); r.anchoredPosition = new Vector2(0, -y);
             return r;
-        }
-
-        // ---------------- waiting for an opponent ----------------
-
-        Text waitTime, waitTitle;
-        float waitStart;
-        int waitStage = -1;
-        void WaitingPage(RectTransform all)
-        {
-            Shade(all, 0.6f);
-            if (waitStage < 0) waitStart = Time.unscaledTime;
-            RectTransform c = Ui.At(Ui.Card(body), 0.5f, 0.5f, 0, 0, 640, 400);
-            ServerMatch s = game.Server;
-            bool found = s != null && s.State == ServerMatch.Stage.Found;
-            string code = game.WifiCode != "" ? game.WifiCode : s != null ? s.Room : "";
-            waitTitle = Ui.Put(Ui.Title(c, found ? "Opponent found" : s != null && s.State == ServerMatch.Stage.Connecting ? "Connecting" : code != "" ? "Waiting for your friend" : "Looking for an opponent", 30, Ui.Gold, TextAnchor.MiddleCenter), 20, 26, 600, 46);
-            if (found)
-            {
-                Ui.Put(Ui.Label(c, s.Offer["name"].Str, 34, Ui.Text, TextAnchor.MiddleCenter, true), 20, 96, 600, 46);
-                Ui.Put(Ui.Label(c, ((ClassId)Mathf.Clamp(s.Offer["vocation"].Int, 0, 3)).ToString(), 22, Ui.Dim, TextAnchor.MiddleCenter), 20, 142, 600, 30);
-                if (s.Accepted) Ui.Put(Ui.Label(c, "Waiting for the other player...", 21, Ui.Dim, TextAnchor.MiddleCenter), 20, 220, 600, 40);
-                else Ui.At(ui.Button(c, "Accept", Ui.Style.Primary, () => { s.Accept(); Open(Page.Waiting); }, "check", 28), 0.5f, 0, 0, -108, 340, 84);
-            }
-            else if (code != "")
-            {
-                Ui.Put(Ui.Label(c, code, 84, Ui.Text, TextAnchor.MiddleCenter, true), 20, 84, 600, 110);
-                Ui.Put(Ui.Label(c, game.WifiCode != "" ? "Your friend opens Arena, Same Wi-Fi, and types this number." : "Your friend opens Arena, Private room, and types this code.", 20, Ui.Dim, TextAnchor.MiddleCenter), 60, 200, 520, 60);
-            }
-            waitTime = Ui.Put(Ui.Label(c, "", 26, Ui.Dim, TextAnchor.MiddleCenter, true), 20, code != "" ? 262 : found ? 180 : 130, 600, 36);
-            Ui.At(ui.Button(c, "Cancel", Ui.Style.Quiet, () => { game.CancelSearch(); Open(Page.Arena); }), 0.5f, 0, code == "" && !found ? -130 : 0, -26, 240, 62);
-            if (game.WifiCode != "") { }
-            else if (code == "" && !found) Ui.At(ui.Button(c, "Train while waiting", Ui.Style.Normal, () => game.StartTraining(1), null, 20), 0.5f, 0, 130, -26, 240, 62);
-            waitStage = s != null ? (int)s.State + (s.Accepted ? 100 : 0) + (s.Room != "" ? 200 : 0) : 0;
-        }
-
-        void TickWaiting()
-        {
-            if (Now != Page.Waiting) { waitStage = -1; return; }
-            ServerMatch s = game.Server;
-            int stage = s != null ? (int)s.State + (s.Accepted ? 100 : 0) + (s.Room != "" ? 200 : 0) : 0;
-            if (stage != waitStage) Open(Page.Waiting);
-            if (waitTime != null) waitTime.text = Ui.Time(Time.unscaledTime - waitStart);
         }
     }
 }

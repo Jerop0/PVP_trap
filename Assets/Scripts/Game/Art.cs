@@ -33,6 +33,25 @@ namespace RuneTrap
         public static Texture2D Spark { get { return Paint("spark", 64, (x, y) => White(Mathf.Clamp01(1 - Len(x, y)) * (0.06f / (Mathf.Abs(x) + 0.05f) + 0.06f / (Mathf.Abs(y) + 0.05f)) * 0.7f)); } }
         public static Texture2D Smoke { get { return Paint("smoke", 64, (x, y) => { float n = Mathf.PerlinNoise(x * 2 + 9, y * 2 + 4); return White(Smooth(1, 0.1f, Len(x, y) + n * 0.5f - 0.1f) * 0.8f); }); } }
         public static Texture2D Flame { get { return Paint("flame", 64, (x, y) => { float w = (1 - y) * 0.42f + 0.05f, a = Smooth(w, w * 0.2f, Mathf.Abs(x + 0.12f * Mathf.Sin(y * 4))) * Smooth(-1, -0.55f, y); return White(a); }); } }
+        // A line on the ground that fades towards its end.
+        public static Texture2D Beam { get { return Paint("beam", 64, (x, y) => White(Smooth(1, 0.55f, Mathf.Abs(x)) * Mathf.Lerp(1, 0.25f, (y + 1) / 2) * Smooth(1, 0.94f, y))); } }
+        // A flying bullet: bright head, thin tail.
+        public static Texture2D Streak { get { return Paint("streak", 64, (x, y) => { float v = (y + 1) / 2, w = Mathf.Lerp(0.12f, 0.75f, v * v); return White(Smooth(w, w * 0.15f, Mathf.Abs(x)) * Smooth(0, 0.6f, v) * Smooth(1, 0.9f, v)); }); } }
+        // The open side of a rune trap: everything except 80 degrees around "up", with arrows that point inwards.
+        public static Texture2D Trap
+        {
+            get
+            {
+                return Paint("trap", 256, (x, y) =>
+                {
+                    float r = Len(x, y), a = Mathf.Abs(Mathf.Atan2(x, y)) * Mathf.Rad2Deg;
+                    if (a < 80) return White(Smooth(0.035f, 0.01f, Mathf.Abs(r - 0.72f)) * 0.5f);
+                    float ring = Smooth(0.05f, 0.02f, Mathf.Abs(r - 0.72f)), end = Smooth(0.03f, 0.01f, Mathf.Abs(a - 81) * Mathf.Deg2Rad * r) * (r > 0.6f && r < 0.9f ? 1 : 0);
+                    float cell = Mathf.Abs(Mathf.Repeat((a - 80) / 33.4f, 1) - 0.5f) * 33.4f * Mathf.Deg2Rad * r, arrow = Mathf.Abs(r - 0.8f - cell * 0.9f) < 0.045f && cell < 0.11f ? 1 : 0;
+                    return White(Mathf.Max(ring, Mathf.Max(end, arrow)));
+                });
+            }
+        }
         public static Texture2D Shard { get { return Paint("shard", 32, (x, y) => White((1 - Mathf.Abs(x) * 2.2f - Mathf.Abs(y)) * 8)); } }
         public static Texture2D Leaf { get { return Paint("leaf", 32, (x, y) => White((0.55f * (1 - y * y) - Mathf.Abs(x)) * 8)); } }
         public static Texture2D RingTex { get { return Paint("ring", 128, (x, y) => { float r = Len(x, y); return White(Smooth(0.75f, 0.92f, r) * Smooth(1, 0.94f, r)); }); } }
@@ -202,6 +221,8 @@ namespace RuneTrap
         }
         public static Sprite Disc { get { return Slice("disc", 128, 0, (x, y) => White((1 - Len(x, y)) * 50)); } }
         public static Sprite Hoop { get { return Slice("hoop", 128, 0, (x, y) => { float r = Len(x, y); return White(Mathf.Min((1 - r) * 50, (r - 0.87f) * 50)); }); } }
+        // A quarter of a ring at the top: shows where a hit came from.
+        public static Sprite HurtArc { get { return Slice("arc", 256, 0, (x, y) => { float r = Len(x, y), a = Mathf.Abs(Mathf.Atan2(x, y)); return White(Smooth(0.8f, 0.9f, r) * Smooth(1, 0.94f, r) * Smooth(0.42f, 0.1f, a)); }); } }
         public static Sprite Glow { get { return Slice("glow", 64, 0, (x, y) => { float a = Mathf.Clamp01(1 - Len(x, y)); return White(a * a); }); } }
         public static Sprite Fade { get { return Slice("fade", 32, 0, (x, y) => White((y + 1) / 2)); } }
         public static Sprite BarSprite { get { return Slice("bar", 32, 10, (x, y) => { float d = Cut(x, y, 0.95f, 0.5f), l = 0.82f + 0.2f * Smooth(-0.2f, 0.6f, y); return new Color(l, l, l, Smooth(0.04f, -0.04f, d)); }); } }
@@ -269,6 +290,14 @@ namespace RuneTrap
                 case "gift": return Min(Mathf.Max(Box(x, y + 0.3f, 0.6f, 0.45f), 0.08f - Mathf.Abs(x)), Mathf.Max(Box(x, y - 0.27f, 0.7f, 0.14f), 0.08f - Mathf.Abs(x)), Arc(x + 0.25f, y - 0.58f, 0.2f, 0.06f), Arc(x - 0.25f, y - 0.58f, 0.2f, 0.06f));
                 case "skull": return Mathf.Min(Mathf.Max(Len(x, y - 0.15f) - 0.65f, 0.17f - Len(x - 0.26f, y - 0.1f), 0.17f - Len(x + 0.26f, y - 0.1f), 0.07f - Len(x, y + 0.2f)), Mathf.Max(Box(x, y + 0.6f, 0.34f, 0.2f), 0.035f - Mathf.Abs(Mathf.Repeat(x * 4 + 0.5f, 1) - 0.5f) / 4));
                 case "flag": return Mathf.Min(Seg(x, y, -0.5f, -0.85f, -0.5f, 0.85f, 0.07f), Poly(x, y, -0.45f, 0.8f, 0.7f, 0.45f, -0.45f, 0.05f));
+                case "reload": return Min(Mathf.Max(Arc(x, y, 0.6f, 0.09f), x > 0.05f && y > 0.1f ? 0.2f : -1), Poly(x, y, 0.02f, 0.95f, 0.5f, 0.6f, 0.02f, 0.25f));
+                case "swap": return Min(Seg(x, y, -0.6f, 0.3f, 0.35f, 0.3f, 0.09f), Poly(x, y, 0.3f, 0.65f, 0.8f, 0.3f, 0.3f, -0.05f), Seg(x, y, 0.6f, -0.35f, -0.35f, -0.35f, 0.09f), Poly(x, y, -0.3f, 0f, -0.3f, -0.7f, -0.8f, -0.35f));
+                case "bullet": return Mathf.Min(Mathf.Max(Box(x, y + 0.1f, 0.26f, 0.45f), 0.03f - Mathf.Abs(y + 0.35f)), Mathf.Max(Len(x * 1.25f, (y - 0.32f) * 0.62f) - 0.32f, 0.3f - y));
+                case "health": return Mathf.Min(Box(x, y, 0.24f, 0.72f), Box(x, y, 0.72f, 0.24f));
+                case "bot": return Mathf.Min(Mathf.Max(Box(x, y + 0.15f, 0.6f, 0.5f), 0.14f - Len(x - 0.27f, y + 0.05f), 0.14f - Len(x + 0.27f, y + 0.05f), -Box(x, y + 0.42f, 0.28f, 0.05f)), Mathf.Min(Seg(x, y, 0, 0.35f, 0, 0.65f, 0.05f), Len(x, y - 0.75f) - 0.13f));
+                case "eye": return Mathf.Min(Mathf.Max(Mathf.Abs(Mathf.Max(Len(x, y + 0.55f) - 0.95f, Len(x, y - 0.55f) - 0.95f)) - 0.07f, -9), Mathf.Min(Len(x, y) - 0.2f, Seg(x, y, -0.6f, -0.65f, 0.6f, 0.65f, 0.07f)));
+                case "people": return Mathf.Min(Draw("hero", (x + 0.35f) * 1.5f, y * 1.3f) / 1.5f, Draw("hero", (x - 0.42f) * 1.8f, (y + 0.1f) * 1.6f) / 1.8f);
+                case "signal": return Min(Len(x, y + 0.6f) - 0.14f, Mathf.Max(Arc(x, y + 0.6f, 0.5f, 0.08f), Mathf.Abs(x) - (y + 0.6f)), Mathf.Max(Arc(x, y + 0.6f, 0.9f, 0.08f), Mathf.Abs(x) - (y + 0.6f)), Mathf.Max(Arc(x, y + 0.6f, 1.3f, 0.08f), Mathf.Abs(x) - (y + 0.6f)));
                 case "pause": return Mathf.Min(Box(x - 0.3f, y, 0.14f, 0.55f), Box(x + 0.3f, y, 0.14f, 0.55f));
                 case "crown": return Min(Poly(x, y, -0.75f, 0.5f, -0.3f, -0.3f, -0.6f, -0.35f), Poly(x, y, 0.75f, 0.5f, 0.6f, -0.35f, 0.3f, -0.3f), Poly(x, y, 0, 0.75f, 0.4f, -0.35f, -0.4f, -0.35f), Box(x, y + 0.5f, 0.62f, 0.14f));
 

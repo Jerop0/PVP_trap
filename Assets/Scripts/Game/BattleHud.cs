@@ -9,13 +9,14 @@ namespace RuneTrap
     // Everything on the screen during a fight. The middle stays free.
     public class BattleHud
     {
-        class Tag { public RectTransform Root; public Ui.Meter Bar; public Text Name; }
+        class Tag { public RectTransform Root; public Ui.Meter Bar, Ammo; public Text Name; }
         class Key { public RectTransform Root; public Image Face, Icon, Ring, Cool; public Text Time, Cost; public bool WasReady; public float Pop; }
 
         readonly Ui ui;
         readonly RectTransform root, world;
         readonly Ui.Meter hp, mana, foeHp, cast;
-        readonly Text heroName, foeName, clock, task, banner, small, warning, ping;
+        readonly Text heroName, foeName, clock, task, banner, small, warning, ping, count;
+        float countAge = 9;
         readonly Image[] phases = new Image[3];
         readonly RectTransform foePanel, stick, knob, cancel;
         readonly Image hurt;
@@ -23,17 +24,28 @@ namespace RuneTrap
         readonly List<Tag> tags = new List<Tag>();
         readonly List<Text> numbers = new List<Text>();
         readonly RectTransform pointer;
+        // the gun
+        readonly RectTransform fire, fireKnob, card, load;
+        readonly Image gunNow, gunOther, loadRing, hidden;
+        readonly Text ammo;
+        readonly Image[] arcs = new Image[3];
+        readonly float[] arcAge = { 9, 9, 9 }, arcTurn = new float[3];
+        int nextArc, shownGun = -1;
         float bannerLeft, hurtNow;
         int lastFoe = -1;
+        public readonly MatchHud Match;             // only in battles
+        readonly BattleInfo info;
 
-        public BattleHud(Ui ui, Duel d, string name, Action pause)
+        public BattleHud(Ui ui, Duel d, string name, Action pause, BattleInfo info = null)
         {
             this.ui = ui;
+            this.info = info;
             root = Ui.Rect("Battle", ui.Safe);
             root.SetAsFirstSibling();
             world = Ui.Rect("Battle world", ui.Full);
             hurt = Ui.Image(world, Art.Hoop, new Color(1, 0.1f, 0.1f, 0));
             Ui.Fill(hurt, -260, -200, -260, -200);
+            for (int i = 0; i < arcs.Length; i++) { arcs[i] = Ui.Image(world, Art.HurtArc, Color.clear); arcs[i].rectTransform.anchorMin = arcs[i].rectTransform.anchorMax = arcs[i].rectTransform.pivot = new Vector2(0.5f, 0.5f); arcs[i].rectTransform.sizeDelta = new Vector2(440, 440); }
             ClassInfo c = d.Fighters[0].Class;
 
             RectTransform me = Ui.Put(Ui.Box(root, new Color(0.06f, 0.09f, 0.15f, 0.72f), Color.clear, false), 14, 12, 352, 74);
@@ -42,7 +54,7 @@ namespace RuneTrap
             hp = Ui.Bar(me, Ui.Good, true, 15); Ui.Put(hp.Root, 74, 27, 268, 22);
             mana = Ui.Bar(me, Ui.Mana); Ui.Put(mana.Root, 74, 52, 268, 13);
 
-            foePanel = Ui.At(Ui.Rect("Foe", root), 0.5f, 1, 40, 10, 470, 84);
+            foePanel = Ui.At(Ui.Rect("Foe", root), 0.5f, 1, info != null ? 0 : 40, info != null ? 74 : 10, 470, 84);
             foeName = Ui.Put(Ui.Label(foePanel, "", 20, Ui.Text, TextAnchor.MiddleCenter, true), 0, 0, 470, 24);
             Ui.Shade(foeName, 0.8f);
             foeHp = Ui.Bar(foePanel, Ui.Bad, true, 14); Ui.Put(foeHp.Root, 0, 26, 470, 20);
@@ -56,9 +68,13 @@ namespace RuneTrap
             Ui.Shade(task, 0.9f);
             Ui.At(ui.Button(root, "", Ui.Style.Quiet, pause, "pause"), 1, 1, -14, 12, 54, 50);
 
+            hidden = Ui.At(Ui.Icon(root, "eye", new Color(0.45f, 1f, 0.75f)), 0.5f, 0, 0, -26, 40, 40);
+            if (info != null) { Match = new MatchHud(ui, root, info); clock.gameObject.SetActive(false); task.gameObject.SetActive(false); Ui.At(ping, 1, 1, -76, 28, 90, 18); }
+
             banner = Ui.At(Ui.Title(root, "", 60, Ui.Gold, TextAnchor.MiddleCenter), 0.5f, 1, 0, 170, 1000, 80);
             small = Ui.At(Ui.Label(root, "", 24, Ui.Text, TextAnchor.MiddleCenter, true), 0.5f, 1, 0, 246, 900, 60);
             Ui.Shade(small, 0.9f);
+            count = Ui.At(Ui.Title(root, "", 120, Ui.Text, TextAnchor.MiddleCenter), 0.5f, 0.5f, 0, 60, 700, 160);
             warning = Ui.At(Ui.Label(root, "", 20, Ui.Bad, TextAnchor.MiddleCenter, true), 0.5f, 1, 0, 112, 700, 26);
             Ui.Shade(warning, 0.9f);
 
@@ -67,6 +83,19 @@ namespace RuneTrap
             knob = Round(world, Art.Disc, new Color(0.85f, 0.92f, 1f, 0.55f));
             cancel = Round(world, Art.Disc, new Color(0.35f, 0.1f, 0.1f, 0.85f));
             Ui.Fill(Ui.Icon(cancel, "cross", Ui.Text), 22, 22, 22, 22);
+            fire = Round(world, Art.Hoop, new Color(1, 1, 1, 0.4f));
+            Ui.Fill(Ui.Image(fire, Art.Disc, new Color(0.25f, 0.14f, 0.1f, 0.32f)));
+            fireKnob = Round(world, Art.Disc, new Color(1f, 0.72f, 0.5f, 0.6f));
+            Ui.Fill(Ui.Icon(fireKnob, "Hunter's Mark", new Color(0.25f, 0.1f, 0.05f, 0.85f)), 14, 14, 14, 14);
+            card = Round(world, Art.Disc, new Color(0.08f, 0.12f, 0.2f, 0.92f));
+            Ui.Fill(Ui.Image(card, Art.Hoop, new Color(0.6f, 0.75f, 0.95f, 0.8f)));
+            gunNow = Ui.At(Ui.Image(card, null, Color.white), 0.5f, 0.5f, 0, -12, 92, 46);
+            ammo = Ui.At(Ui.Label(card, "", 25, Ui.Text, TextAnchor.MiddleCenter, true), 0.5f, 0, 0, -10, 90, 30); Ui.Shade(ammo, 0.9f);
+            gunOther = Ui.At(Ui.Image(card, null, new Color(0.7f, 0.75f, 0.85f, 0.85f)), 0.5f, 1, 34, -10, 56, 28);
+            load = Round(world, Art.Disc, new Color(0.08f, 0.12f, 0.2f, 0.92f));
+            Ui.Fill(Ui.Icon(load, "reload", Ui.Text), 14, 14, 14, 14);
+            loadRing = Ui.Fill(Ui.Image(load, Art.Hoop, Ui.Gold));
+            loadRing.type = Image.Type.Filled; loadRing.fillMethod = Image.FillMethod.Radial360; loadRing.fillOrigin = 2;
             for (int i = 0; i < keys.Length; i++) keys[i] = MakeKey(d.Fighters[0].Kit[i], i);
             pointer = Round(world, Art.Icon("next"), Ui.Gold);
             pointer.sizeDelta = new Vector2(34, 34);
@@ -94,7 +123,7 @@ namespace RuneTrap
             return k;
         }
 
-        public void Destroy() { UnityEngine.Object.Destroy(root.gameObject); UnityEngine.Object.Destroy(world.gameObject); }
+        public void Destroy() { if (Match != null) Match.Destroy(); UnityEngine.Object.Destroy(root.gameObject); UnityEngine.Object.Destroy(world.gameObject); }
 
         public void Banner(string title, string text, Color c, float seconds)
         {
@@ -104,7 +133,20 @@ namespace RuneTrap
             banner.transform.localScale = Vector3.one * (Settings.Calm ? 1 : 1.35f);
         }
 
-        public void HeroHurt(float share) { hurtNow = Mathf.Min(1, hurtNow + 0.25f + share * 3); }
+        // The countdown in the middle.
+        public void Count(string text) { count.text = Words.T(text); countAge = 0; }
+
+        // from: where the hit came from, seen from the hero. An arc in the middle of the screen points there.
+        public void HeroHurt(float share, Vector3 from)
+        {
+            hurtNow = Mathf.Min(1, hurtNow + 0.12f + share * 3);
+            if (from.sqrMagnitude < 0.01f) return;
+            float turn = -Mathf.Atan2(from.x, from.z) * Mathf.Rad2Deg;
+            for (int i = 0; i < arcs.Length; i++) if (arcAge[i] < 0.9f && Mathf.Abs(Mathf.DeltaAngle(arcTurn[i], turn)) < 25) { arcAge[i] = 0; arcTurn[i] = turn; return; }
+            arcAge[nextArc] = 0;
+            arcTurn[nextArc] = turn;
+            nextArc = (nextArc + 1) % arcs.Length;
+        }
 
         Vector2 Place(Vector2 screen) { return screen / Mathf.Max(0.01f, ui.Canvas.scaleFactor); }
 
@@ -120,8 +162,17 @@ namespace RuneTrap
             mana.Set(me.Mana / me.MaxMana, true);
             hurtNow = Mathf.Max(0, hurtNow - Time.deltaTime * 2.5f);
             hurt.color = new Color(1, 0.1f, 0.1f, hurtNow * 0.5f);
+            for (int i = 0; i < arcs.Length; i++)
+            {
+                arcAge[i] += Time.deltaTime;
+                arcs[i].color = new Color(1f, 0.32f, 0.26f, Mathf.Clamp01(1 - arcAge[i] / 0.9f) * 0.85f);
+                arcs[i].rectTransform.localRotation = Quaternion.Euler(0, 0, arcTurn[i]);
+            }
+            hidden.enabled = me.Hidden && me.Alive;
+            if (Match != null) Match.Draw(d);
 
             Fighter foe = Leader(d);
+            if (info != null && (foe == null || !foe.Class.Boss)) foe = null;
             foePanel.gameObject.SetActive(foe != null);
             if (foe != null)
             {
@@ -142,6 +193,9 @@ namespace RuneTrap
             bool closing = d.Radius < d.Arena.Radius - 0.05f;
             warning.text = closing ? "The ring is closing!" : "";
 
+            countAge += Time.deltaTime;
+            SetAlpha(count, Mathf.Clamp01(1.8f - countAge * 2));
+            count.transform.localScale = Vector3.one * (Settings.Calm ? 1 : 1 + 0.6f * Mathf.Clamp01(1 - countAge * 5));
             bannerLeft -= Time.deltaTime;
             float show = Mathf.Clamp01(bannerLeft * 3);
             SetAlpha(banner, show); SetAlpha(small, show);
@@ -158,6 +212,30 @@ namespace RuneTrap
             cancel.gameObject.SetActive(input.Aiming >= 0 && input.Dragging);
             cancel.anchoredPosition = Place(input.CancelPos); cancel.sizeDelta = Vector2.one * (input.CancelRadius / scale * (input.Cancelling ? 2.6f : 2));
             for (int i = 0; i < keys.Length; i++) DrawKey(keys[i], d, me, i, input, scale);
+            DrawGun(me, input, scale);
+        }
+
+        void DrawGun(Fighter me, Controls input, float scale)
+        {
+            bool on = me.Armed;
+            foreach (RectTransform t in new[] { fire, fireKnob, card, load }) if (t.gameObject.activeSelf != on) t.gameObject.SetActive(on);
+            if (!on) return;
+            GunDef g = me.Gun;
+            int left = me.Ammo[me.Held];
+            bool dry = g.Magazine > 0 && (left == 0 || me.Reloading > 0);
+            float r = input.FireRadius / scale;
+            fire.anchoredPosition = Place(input.FireCentre); fire.sizeDelta = Vector2.one * r * 2;
+            fire.GetComponent<Image>().color = dry ? new Color(1f, 0.45f, 0.35f, 0.7f) : new Color(1f, 0.85f, 0.7f, input.FireOn ? 0.75f : 0.45f);
+            fireKnob.anchoredPosition = Place(input.FireKnob); fireKnob.sizeDelta = Vector2.one * r * 0.95f;
+            card.anchoredPosition = Place(input.SwapPos); card.sizeDelta = Vector2.one * (input.SwapRadius / scale * 2);
+            load.anchoredPosition = Place(input.ReloadPos); load.sizeDelta = Vector2.one * (input.ReloadRadius / scale * 2);
+            int show = me.Arms[me.Held] * 100 + me.Arms[1 - me.Held];
+            if (show != shownGun) { shownGun = show; gunNow.sprite = GunArt.Picture(me.Arms[me.Held]); gunOther.sprite = GunArt.Picture(me.Arms[1 - me.Held]); }
+            ammo.text = g.Magazine == 0 ? "" : me.Reloading > 0 ? "..." : left.ToString();
+            ammo.color = g.Magazine > 0 && left <= g.Magazine / 4 ? Ui.Bad : Ui.Text;
+            load.gameObject.SetActive(g.Magazine > 0);
+            loadRing.fillAmount = me.Reloading > 0 ? 1 - me.Reloading / Mathf.Max(0.1f, me.ReloadTotal) : g.Magazine > 0 ? left / (float)g.Magazine : 0;
+            loadRing.color = me.Reloading > 0 ? Ui.Gold : dry ? Ui.Bad : new Color(0.6f, 0.85f, 1f, 0.9f);
         }
 
         static void SetAlpha(Text t, float a) { Color c = t.color; c.a = a; t.color = c; Shadow s = t.GetComponent<Shadow>(); if (s != null) s.enabled = a > 0.01f; }
@@ -200,7 +278,7 @@ namespace RuneTrap
             foreach (Fighter f in d.Fighters)
             {
                 FighterView v;
-                if (!f.Alive || f.Class.Boss || !views.TryGetValue(f.Index, out v)) continue;
+                if (!f.Alive || f.Class.Boss || f.Hidden && f.Team != 0 || !views.TryGetValue(f.Index, out v)) continue;
                 Vector3 s = cam.WorldToScreenPoint(v.Root.position + Vector3.up * (v.Height + 0.55f));
                 if (s.z < 0) continue;
                 if (n == tags.Count)
@@ -210,6 +288,7 @@ namespace RuneTrap
                     made.Bar = Ui.Bar(made.Root, Ui.Bad); Ui.Fill(made.Bar.Root);
                     made.Name = Ui.At(Ui.Label(made.Root, "", 13, Ui.Text, TextAnchor.MiddleCenter, true), 0.5f, 1, 0, -15, 160, 16);
                     Ui.Shade(made.Name, 0.9f);
+                    made.Ammo = Ui.Bar(made.Root, new Color(0.85f, 0.92f, 1f)); Ui.Put(made.Ammo.Root, 0, 13, 86, 8);
                     made.Root.SetAsFirstSibling();
                     tags.Add(made);
                 }
@@ -217,11 +296,14 @@ namespace RuneTrap
                 t.Root.gameObject.SetActive(true);
                 t.Root.anchoredPosition = Place(s);
                 t.Bar.Set(f.Hp / f.MaxHp, true);
+                bool own = f.Index == 0 && f.Armed && f.Gun.Magazine > 0;
+                if (t.Ammo.Root.gameObject.activeSelf != own) t.Ammo.Root.gameObject.SetActive(own);
+                if (own) { bool filling = f.Reloading > 0; t.Ammo.Set(filling ? 1 - f.Reloading / Mathf.Max(0.1f, f.ReloadTotal) : f.Ammo[f.Held] / (float)f.Gun.Magazine, true); t.Ammo.Front.color = filling ? Ui.Gold : new Color(0.85f, 0.92f, 1f); }
                 t.Bar.Front.color = f.Team == 0 ? (f.Index == 0 ? Ui.Good : Ui.Mana) : f.Class.Elite ? new Color(1, 0.65f, 0.25f) : Ui.Bad;
                 // A monster that prepares something says what it is.
                 bool casting = f.Casting && f.Team == 1 && f.CastSlot < f.Kit.Length;
-                t.Name.text = casting ? f.Kit[f.CastSlot].Name + "!" : f.Class.Elite || f.Team == 0 && f.Index != 0 ? f.Class.Name : "";
-                t.Name.color = casting ? new Color(1f, 0.7f, 0.35f) : Ui.Text;
+                t.Name.text = casting ? f.Kit[f.CastSlot].Name + "!" : info != null && !f.Class.Monster && f.Index != 0 ? info.NameOf(f.Index) : f.Class.Elite || f.Team == 0 && f.Index != 0 ? f.Class.Name : "";
+                t.Name.color = casting ? new Color(1f, 0.7f, 0.35f) : info == null ? Ui.Text : f.Team == 0 ? MatchHud.Blue : MatchHud.Red;
             }
             for (int i = n; i < tags.Count; i++) tags[i].Root.gameObject.SetActive(false);
         }

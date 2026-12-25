@@ -38,8 +38,9 @@ namespace RuneTrap
             Header(game.HeroName);
             RectTransform c = Side(720);
             RectTransform tabs = Ui.Put(Ui.Rect("Tabs", c), 18, 16, 684, 48);
-            ui.Tabs(tabs, new[] { "Skills", "Equipment", "Talents", "Looks" }, heroTab, i => { heroTab = i; bagPick = -1; Open(Page.Hero); }, 684);
-            if (heroTab == 0) HeroSkills(c); else if (heroTab == 1) HeroGear(c); else if (heroTab == 2) HeroTalents(c); else HeroLooks(c);
+            ui.Tabs(tabs, new[] { "Skills", "Guns", "Equipment", "Talents", "Looks" }, heroTab, i => { heroTab = i; bagPick = -1; gunPick = -1; Open(Page.Hero); }, 684);
+            if (heroTab == 0) HeroSkills(c); else if (heroTab == 1) HeroGuns(c); else if (heroTab == 2) HeroGear(c); else if (heroTab == 3) HeroTalents(c); else HeroLooks(c);
+            if (heroTab < 2) KitSwitch();
             HeroStats();
         }
 
@@ -67,7 +68,8 @@ namespace RuneTrap
         int skillPick;
         void HeroSkills(RectTransform c)
         {
-            SkillPicker(c, P.Loadout, P.Hero.Level, (s, a) => { skillPick = a; return P.Equip(s, a); }, n => P.ChoosePassive(n), 78);
+            if (arenaKit) SkillPicker(c, P.Arena, NetConfig.DuelLevel, (s, a) => { skillPick = a; return P.EquipArena(s, a); }, n => P.ArenaPassive(n), 78);
+            else SkillPicker(c, P.Loadout, P.Hero.Level, (s, a) => { skillPick = a; return P.Equip(s, a); }, n => P.ChoosePassive(n), 78);
             ClassInfo k = Classes.Get(P.Class);
             RectTransform tabs = Ui.Put(Ui.Rect("Info", c), 18, 320, 684, 40);
             for (int i = 0; i < 7; i++)
@@ -77,16 +79,17 @@ namespace RuneTrap
                 ui.Press(s.GetChild(0).GetComponent<Image>(), () => { skillPick = n; Open(Page.Hero); });
             }
             Ability a2 = skillPick < 6 ? k.Abilities[skillPick] : k.Ultimate;
-            int rank = P.Ranks[skillPick];
-            bool open = a2.Unlock <= P.Hero.Level;
+            int rank = arenaKit ? 0 : P.Ranks[skillPick];
+            bool open = arenaKit || a2.Unlock <= P.Hero.Level;
             RectTransform box = Ui.Put(Ui.Inner(c), 18, 376, 684, 240);
             Ui.Put(Ui.Spell(box, a2.Name, Effects.ColorOf(a2.Effect), open), 18, 18, 84, 84);
             Ui.Put(Ui.Label(box, a2.Name, 26, Ui.Gold, TextAnchor.MiddleLeft, true), 120, 12, 380, 34);
-            Ui.Put(Ui.Label(box, open ? "Rank " + rank + " / " + Classes.MaxRank : "Opens at level " + a2.Unlock, 19, open ? Ui.Text : Ui.Bad, TextAnchor.MiddleRight, true), 480, 14, 186, 30);
+            Ui.Put(Ui.Label(box, arenaKit ? "Equal for everybody" : open ? "Rank " + rank + " / " + Classes.MaxRank : "Opens at level " + a2.Unlock, 19, open ? Ui.Text : Ui.Bad, TextAnchor.MiddleRight, true), 480, 14, 186, 30);
             Ui.Put(Ui.Label(box, a2.Text, 20, Ui.Text, TextAnchor.UpperLeft), 120, 48, 546, 58);
-            float now = Classes.Strength(a2, P.Hero, rank) * P.TotalPower().Damage, next = Classes.Strength(a2, P.Hero, rank + 1) * P.TotalPower().Damage;
+            Progress who = arenaKit ? Progress.Typical(NetConfig.DuelLevel) : P.Hero;
+            float gear = arenaKit ? 1 : P.TotalPower().Damage, now = Classes.Strength(a2, who, rank) * gear, next = Classes.Strength(a2, who, rank + 1) * gear;
             Ui.Put(Ui.Label(box, Facts(a2) + (now > 0 ? "    " + (a2.Heals ? "Heals " : a2.Count > 1 ? "Damage " + a2.Count + " x " : "Damage ") + now.ToString("0") : ""), 18, Ui.Dim), 18, 116, 650, 28);
-            if (!open) return;
+            if (!open || arenaKit) return;
             if (rank < Classes.MaxRank)
             {
                 Ui.Put(Ui.Label(box, now > 0 ? now.ToString("0.0") + "  to  " + next.ToString("0.0") : "Shows more power in its effect", 19, Ui.Good), 18, 172, 330, 40);
@@ -117,7 +120,7 @@ namespace RuneTrap
                 Ui.Put(Ui.Label(c, ((ItemSlot)s).ToString(), 15, Ui.Dim, TextAnchor.MiddleCenter), 20 + s * 98, 165, 84, 20);
             }
             Ui.Put(Ui.Label(c, "Bag  " + P.Bag.Count + " / " + Profile.MaxItems, 19, Ui.Text, TextAnchor.MiddleLeft, true), 22, 192, 200, 28);
-            Ui.Put(ui.Button(c, "Craft", Ui.Style.Quiet, () => { shopTab = 0; craft = true; Open(Page.Shop); }, "iron", 18), 572, 190, 130, 40);
+            Ui.Put(ui.Button(c, "Craft", Ui.Style.Quiet, () => { shopTab = 1; craft = true; Open(Page.Shop); }, "iron", 18), 572, 190, 130, 40);
             RectTransform rows = ScrollIn(c, 18, 236, 336, 380);
             List<int> order = Enumerable.Range(0, P.Bag.Count).OrderByDescending(i => P.Bag[i].Score).ToList();
             for (int k = 0; k < order.Count; k++)
@@ -208,7 +211,7 @@ namespace RuneTrap
 
         static string LookIcon(CosmeticKind k)
         {
-            switch (k) { case CosmeticKind.Outfit: return "Armor"; case CosmeticKind.Wings: return "Falcon Dive"; case CosmeticKind.Aura: return "Solar Collapse"; case CosmeticKind.Frame: return "Ember Seal"; case CosmeticKind.Victory: return "crown"; case CosmeticKind.Spells: return "dust"; default: return "flag"; }
+            switch (k) { case CosmeticKind.Outfit: return "Armor"; case CosmeticKind.Wings: return "Falcon Dive"; case CosmeticKind.Aura: return "Solar Collapse"; case CosmeticKind.Frame: return "Ember Seal"; case CosmeticKind.Victory: return "crown"; case CosmeticKind.Spells: return "dust"; case CosmeticKind.Gun: return "bullet"; default: return "flag"; }
         }
 
         void UseLook(Cosmetic l)
@@ -217,7 +220,7 @@ namespace RuneTrap
             if (l.Runes > 0)
             {
                 if (!Net.SignedIn) { Toast("Runes need an online account."); return; }
-                if (Net.Shop["runes"].Int < l.Runes) { Ask("Not enough runes", l.Name + " costs " + l.Runes + " runes. You have " + Net.Shop["runes"].Int + ".", "Get runes", () => { shopTab = 3; Open(Page.Shop); }); return; }
+                if (Net.Shop["runes"].Int < l.Runes) { Ask("Not enough runes", l.Name + " costs " + l.Runes + " runes. You have " + Net.Shop["runes"].Int + ".", "Get runes", () => { shopTab = 4; Open(Page.Shop); }); return; }
                 Ask("Buy " + l.Name + "?", "For " + l.Runes + " runes. It only changes how you look, never your strength.", "Buy", () => Net.Post("/v1/shop/look", Js.Write("id", l.Id), j => { P.Owned.Add(l.Id); P.WearLook(l.Id); game.Save(); game.ShowHero(P.Class); Net.Refresh(); Toast(l.Name + " is yours."); Open(Now); }, e => Toast(Online.Words(e))));
                 return;
             }
@@ -237,8 +240,8 @@ namespace RuneTrap
             game.Store.Open();
             RectTransform c = Side(720);
             RectTransform tabs = Ui.Put(Ui.Rect("Tabs", c), 18, 16, 684, 48);
-            ui.Tabs(tabs, new[] { "Equipment", "Looks", "Featured", "Runes" }, shopTab, i => { shopTab = i; Open(Page.Shop); }, 684);
-            if (shopTab == 0) ShopGear(c); else if (shopTab == 1) LookList(c, 76, 540, true); else if (shopTab == 2) ShopFeatured(c); else ShopRunes(c);
+            ui.Tabs(tabs, new[] { "Guns", "Equipment", "Looks", "Featured", "Runes" }, shopTab, i => { shopTab = i; gunPick = -1; Open(Page.Shop); }, 684);
+            if (shopTab == 0) { arenaKit = false; HeroGuns(c); } else if (shopTab == 1) ShopGear(c); else if (shopTab == 2) LookList(c, 76, 540, true); else if (shopTab == 3) ShopFeatured(c); else ShopRunes(c);
         }
 
         void ShopGear(RectTransform c)
@@ -260,7 +263,7 @@ namespace RuneTrap
                 Ui.Enable(b, fits && !have && P.Gold >= gold && P.Iron >= iron && P.Bag.Count < Profile.MaxItems);
             }
             Ui.Put(ui.Button(c, craft ? "Pay with gold" : "Craft with iron", Ui.Style.Quiet, () => { craft = !craft; Open(Page.Shop); }, craft ? "gold" : "iron", 19), 18, 566, 240, 50);
-            Ui.Put(Ui.Label(c, "All equipment is earned by playing. Duels never use it.", 18, Ui.Dim, TextAnchor.MiddleRight), 270, 566, 430, 50);
+            Ui.Put(Ui.Label(c, "All equipment is earned by playing. Battles never use it.", 18, Ui.Dim, TextAnchor.MiddleRight), 270, 566, 430, 50);
         }
 
         void ShopFeatured(RectTransform c)
@@ -294,7 +297,7 @@ namespace RuneTrap
         void BuyPass()
         {
             int price = Net.Shop["passPrice"].Int;
-            if (Net.Shop["runes"].Int < price) { Ask("Not enough runes", "The pass costs " + price + " runes. You have " + Net.Shop["runes"].Int + ".", "Get runes", () => { shopTab = 3; Open(Page.Shop); }); return; }
+            if (Net.Shop["runes"].Int < price) { Ask("Not enough runes", "The pass costs " + price + " runes. You have " + Net.Shop["runes"].Int + ".", "Get runes", () => { shopTab = 4; Open(Page.Shop); }); return; }
             Ask("Buy the season pass?", "For " + price + " runes, until this season ends in " + Ui.Left(Net.SeasonInfo["endsAt"].Date - DateTime.UtcNow) + ".", "Buy", () => Net.Post("/v1/pass/buy", "{}", j => { Toast("The season pass is yours."); Net.Refresh(); }, e => Toast(Online.Words(e))));
         }
 
@@ -345,6 +348,10 @@ namespace RuneTrap
 
         // ---------------- rankings ----------------
 
+        static readonly string[] boards = { "overall", "duel", "squad", "team", "war", "showdown", "missions", "hunt", "hall" };
+        string BoardName { get { return boards[Mathf.Clamp(rankTab, 0, boards.Length - 1)]; } }
+        bool Hall { get { return BoardName == "hall"; } }
+        bool LadderTab { get { return Modes.Get(BoardName) != null; } }
         int rankTab, rankClass = -1;
         Js board = Js.Read("null");
         string boardKey = "", boardError = "";
@@ -352,7 +359,7 @@ namespace RuneTrap
         {
             Shade(all, 0.88f);
             Header("Rankings");
-            string[] names = { "Overall", "Duels", "Missions", "Boss hunt", "Hall of Fame" }, keys = { "overall", "pvp", "missions", "hunt", "hall" };
+            string[] names = { "Overall", "1v1", "3v3", "5v5", "10v10", "Showdown", "Trials", "Boss hunt", "Hall of Fame" };
             float w = Mathf.Min(1400, ((RectTransform)ui.Canvas.transform).rect.width * (ui.Safe.anchorMax.x - ui.Safe.anchorMin.x) - 32);
             RectTransform tabs = Ui.At(Ui.Rect("Tabs", body), 0, 1, 16, 76, w, 50);
             ui.Tabs(tabs, names, rankTab, i => { rankTab = i; Open(Page.Rankings); }, w, 50);
@@ -363,24 +370,24 @@ namespace RuneTrap
                 RankRules(side);
                 return;
             }
-            string key = keys[rankTab] + "?vocation=" + rankClass;
+            string key = BoardName + "?vocation=" + rankClass;
             if (boardKey != key)
             {
                 boardKey = key; board = Js.Read("null"); boardError = "";
-                Net.Get(rankTab == 4 ? "/v1/hall" : "/v1/rankings/" + key, j => { if (boardKey != key) return; board = j; if (Now == Page.Rankings) Open(Page.Rankings); }, e => { boardError = Online.Words(e); if (Now == Page.Rankings) Open(Page.Rankings); });
+                Net.Get(Hall ? "/v1/hall" : "/v1/rankings/" + key, j => { if (boardKey != key) return; board = j; if (Now == Page.Rankings) Open(Page.Rankings); }, e => { boardError = Online.Words(e); if (Now == Page.Rankings) Open(Page.Rankings); });
             }
             RectTransform rows = ScrollIn(c, 16, 16, w - 388, 534);
-            List<Js> list = rankTab == 4 ? board.List : board["top"].List;
+            List<Js> list = Hall ? board.List : board["top"].List;
             if (list.Count == 0) Ui.Put(Ui.Label(rows, boardError != "" ? boardError : board.Empty ? "Loading..." : "Nobody is ranked yet. Be the first!", 21, Ui.Dim), 12, 12, 600, 40);
             float y = 0;
             foreach (Js e in list) { RankRow(rows, e, y, w - 394); y += 56; }
             rows.sizeDelta = new Vector2(0, y);
-            if (rankTab == 4) { RankRules(side); return; }
+            if (Hall) { RankRules(side); return; }
 
             Js me = board["me"];
             Ui.Put(Ui.Label(side, "Ends in " + Ui.Left(board["endsAt"].Date - DateTime.UtcNow), 18, Ui.Dim, TextAnchor.MiddleCenter), 16, 10, 308, 28);
             Ui.Put(Ui.Title(side, me.Empty ? "Not ranked yet" : "Place " + me["rank"].Int, 28, Ui.Gold, TextAnchor.MiddleCenter), 16, 38, 308, 42);
-            Ui.Put(Ui.Label(side, me.Empty ? (rankTab == 1 ? "Play five ranked duels." : "Play a season trial.") : Score(me["score"].Int), 21, Ui.Text, TextAnchor.MiddleCenter, true), 16, 80, 308, 30);
+            Ui.Put(Ui.Label(side, me.Empty ? (LadderTab ? "Play five rated battles." : "Play a season trial.") : Score(me["score"].Int), 21, Ui.Text, TextAnchor.MiddleCenter, true), 16, 80, 308, 30);
             float ny = 120;
             foreach (Js e in board["near"].List)
             {
@@ -396,19 +403,20 @@ namespace RuneTrap
                 RectTransform s = Ui.Put(Ui.Spell(side, i < 0 ? "world" : ((ClassId)i).ToString(), rankClass == i ? Ui.Gold : new Color(0.4f, 0.5f, 0.65f)), 20 + (i + 1) * 61, 340, 54, 54);
                 ui.Press(s.GetChild(0).GetComponent<Image>(), () => { rankClass = n; Open(Page.Rankings); });
             }
-            Ui.Put(Ui.Label(side, Rule(), 17, Ui.Dim, TextAnchor.UpperLeft), 22, 408, 300, 146);
+            Ui.Put(Ui.Label(side, RankRule(), 17, Ui.Dim, TextAnchor.UpperLeft), 22, 408, 300, 146);
         }
 
-        string Score(int v) { return rankTab == 1 ? Scoring.Divisions[Scoring.Division(v)] + "  " + v : rankTab == 3 ? v + " bosses" : v + " points"; }
-        string Rule()
+        string Score(int v) { return LadderTab ? Scoring.Divisions[Scoring.Division(v)] + "  " + v : BoardName == "hunt" ? v + " bosses" : v + " points"; }
+        string RankRule()
         {
-            switch (rankTab)
+            switch (BoardName)
             {
-                case 0: return "45% missions, 40% duels, 15% boss hunt. The best 100 win extra runes when the season ends.";
-                case 1: return "Rating after five placement duels. Next season starts halfway back to 1000.";
-                case 2: return "Your best result in each of twelve trials, up to 1000 points each. Repeating an easy one adds nothing.";
-                case 3: return "Most bosses in one weekly hunt. Everybody meets the same bosses with the same hero strength.";
-                default: return "Winners of past seasons stay here for good.";
+                case "overall": return "45% trials, 40% battles (your best mode counts), 15% boss hunt. The best 100 win extra runes when the season ends.";
+                case "missions": return "Your best result in each of twelve trials, up to 1000 points each. Repeating an easy one adds nothing.";
+                case "hunt": return "Most bosses in one weekly hunt. Everybody meets the same bosses with the same hero strength.";
+                case "hall": return "Winners of past seasons stay here for good.";
+                case "showdown": return "Compared with every other real player of the battle. Next season starts halfway back to 1000.";
+                default: return "Real players only. A battle counts when both teams have the same number of them. Next season starts halfway back to 1000.";
             }
         }
 
@@ -422,14 +430,14 @@ namespace RuneTrap
                 Ui.Put(Ui.Label(side, Scoring.Divisions[i], 19, Ui.Text, TextAnchor.MiddleLeft, true), 64, y, 150, 28);
                 Ui.Put(Ui.Label(side, i == 0 ? "below 1000" : (800 + i * 200) + (i == 7 ? "+" : ""), 18, Ui.Dim, TextAnchor.MiddleRight), 190, y, 130, 28);
             }
-            Ui.Put(Ui.Label(side, Rule(), 17, Ui.Dim, TextAnchor.UpperLeft), 22, 400, 300, 150);
+            Ui.Put(Ui.Label(side, RankRule(), 17, Ui.Dim, TextAnchor.UpperLeft), 22, 400, 300, 150);
         }
 
         void RankRow(RectTransform rows, Js e, float y, float w)
         {
             RectTransform r = Row(rows, y, 50);
             int vocation = Mathf.Clamp(e["vocation"].Int, 0, 3);
-            if (rankTab == 4)
+            if (Hall)
             {
                 Ui.Put(Ui.Icon(r, "crown", Ui.Gold), 14, 11, 28, 28);
                 Ui.Put(Ui.Label(r, e["name"].Str, 21, Ui.Text, TextAnchor.MiddleLeft, true), 58, 0, 240, 50);
@@ -616,16 +624,17 @@ namespace RuneTrap
             Ui.Put(Ui.Label(a, "Menus are translated. Story and descriptions are in English.", 17, Ui.Dim), 24, 450, 560, 26);
 
             Ui.Put(Ui.Title(b, "Controls", 24, Ui.Gold), 24, 12, 300, 38);
-            Slide(b, 58, "Button size", Settings.ButtonSize, 0.8f, 1.3f, v => Settings.ButtonSize = v);
-            Slide(b, 114, "Stick dead zone", Settings.Dead, 0.02f, 0.35f, v => Settings.Dead = v);
-            Slide(b, 170, "Camera speed", Settings.CameraSpeed, 0.4f, 2f, v => Settings.CameraSpeed = v);
-            Switch(b, 228, "Left-handed: stick on the right", Settings.LeftHanded, v => Settings.LeftHanded = v);
-            Ui.Put(Ui.Title(b, "Privacy and help", 24, Ui.Gold), 24, 296, 500, 38);
-            Ui.Put(Ui.Label(b, "The game shows no advertising and does not track you. Online play stores a random account number, your hero name, your progress and your results. Google sign-in stores only an anonymous number, never your email address.", 18, Ui.Dim, TextAnchor.UpperLeft), 24, 338, 562, 110);
-            Ui.Put(ui.Button(b, "Account", Ui.Style.Normal, () => Open(Page.Account), "hero", 20), 24, 456, 270, 58);
-            Ui.Put(ui.Button(b, "Story again", Ui.Style.Quiet, () => Talk(Story.Opening, null), "bell", 20), 308, 456, 278, 58);
-            Ui.Put(ui.Button(b, "Credits", Ui.Style.Quiet, () => Tell("Credits", "Characters and dungeon pieces: Kay Lousberg (CC0). Fonts: Cinzel and Alegreya Sans (SIL Open Font License). Everything else was made for this game."), null, 20), 24, 526, 270, 58);
-            Ui.Put(Ui.Label(b, "Version " + Application.version + "  -  rules " + NetConfig.Version, 17, Ui.Dim, TextAnchor.MiddleRight), 308, 526, 278, 58);
+            Slide(b, 52, "Button size", Settings.ButtonSize, 0.8f, 1.2f, v => Settings.ButtonSize = v);
+            Slide(b, 102, "Stick dead zone", Settings.Dead, 0.02f, 0.35f, v => Settings.Dead = v);
+            Slide(b, 152, "Camera speed", Settings.CameraSpeed, 0.4f, 2f, v => Settings.CameraSpeed = v);
+            Switch(b, 206, "Fire by itself at enemies in reach", Settings.AutoFire, v => Settings.AutoFire = v);
+            Switch(b, 256, "Left-handed: walk with the right thumb", Settings.LeftHanded, v => Settings.LeftHanded = v);
+            Ui.Put(Ui.Title(b, "Privacy and help", 24, Ui.Gold), 24, 306, 500, 38);
+            Ui.Put(Ui.Label(b, "The game shows no advertising and does not track you. Online play stores a random account number, your hero name, your progress and your results. Google sign-in stores only an anonymous number, never your email address.", 18, Ui.Dim, TextAnchor.UpperLeft), 24, 346, 562, 108);
+            Ui.Put(ui.Button(b, "Account", Ui.Style.Normal, () => Open(Page.Account), "hero", 20), 24, 462, 270, 58);
+            Ui.Put(ui.Button(b, "Story again", Ui.Style.Quiet, () => Talk(Story.Opening, null), "bell", 20), 308, 462, 278, 58);
+            Ui.Put(ui.Button(b, "Credits", Ui.Style.Quiet, () => Tell("Credits", "Characters and dungeon pieces: Kay Lousberg (CC0). Fonts: Cinzel and Alegreya Sans (SIL Open Font License). Guns, maps, sounds and everything else were made for this game."), null, 20), 24, 532, 270, 58);
+            Ui.Put(Ui.Label(b, "Version " + Application.version + "  -  rules " + NetConfig.Version, 17, Ui.Dim, TextAnchor.MiddleRight), 308, 532, 278, 58);
         }
 
         void Switch(RectTransform c, float y, string text, bool on, Action<bool> set)
@@ -651,10 +660,10 @@ namespace RuneTrap
             {
                 Ui.Put(Ui.Title(a, game.HeroName, 28, Ui.Gold), 24, 14, 500, 42);
                 Ui.Put(Ui.Label(a, P.Class + ", level " + P.Hero.Level, 20, Ui.Dim), 24, 54, 500, 28);
-                string[] names = { "Missions won", "Stars", "Enemies defeated", "Bosses beaten", "Boss trophies", "Best boss hunt", "Duels won / lost", "Spells cast", "Damage dealt", "Health restored" };
-                string[] values = { P.Stats[0].ToString(), P.StarCount + " / 90", P.Stats[1].ToString(), P.Stats[4].ToString(), P.TrophyCount + " / 5", P.HuntBest.ToString(), P.PvpWins + " / " + P.PvpLosses, P.Stats[2].ToString(), P.Stats[7].ToString("N0"), P.Stats[8].ToString("N0") };
+                string[] names = { "Missions won", "Stars", "Battles won", "Rivals taken down", "Rune traps", "Bosses beaten", "Best boss hunt", "Against real players", "Spells cast", "Damage dealt" };
+                string[] values = { P.Stats[0].ToString(), P.StarCount + " / 90", P.Stats[(int)Stat.Battles].ToString(), P.Stats[(int)Stat.Takedowns].ToString(), P.Stats[(int)Stat.Traps].ToString(), P.Stats[4].ToString(), P.HuntBest.ToString(), P.PvpWins + " won, " + P.PvpLosses + " lost", P.Stats[2].ToString(), P.Stats[7].ToString("N0") };
                 for (int i = 0; i < names.Length; i++) { Ui.Put(Ui.Label(a, names[i], 20, Ui.Dim), 26, 98 + i * 42, 300, 36); Ui.Put(Ui.Label(a, values[i], 21, Ui.Text, TextAnchor.MiddleRight, true), 330, 98 + i * 42, 254, 36); }
-                Ui.Put(ui.Button(a, "Change looks", Ui.Style.Normal, () => { heroTab = 3; Open(Page.Hero); }, "Armor", 20), 24, 540, 270, 58);
+                Ui.Put(ui.Button(a, "Change looks", Ui.Style.Normal, () => { heroTab = 4; Open(Page.Hero); }, "Armor", 20), 24, 540, 270, 58);
             }
             else Ui.Fill(Ui.Label(a, "Sign in to load a hero you already have, or go back and create a new one.", 21, Ui.Text, TextAnchor.MiddleCenter), 60, 0, 60, 0);
 
@@ -781,6 +790,7 @@ namespace RuneTrap
             }
             float k = Mathf.Clamp01((resultAge - 0.3f) * 1.4f);
             foreach (KeyValuePair<Text, int> c in counters) if (c.Key != null) c.Key.text = Mathf.RoundToInt(c.Value * k).ToString();
+            TickBattleResult(k);
             if (resultXp == null || resultXp.Root == null) return;
             // A level-up fills the bar completely first.
             bool rose = outcome.Level > outcome.LevelBefore;

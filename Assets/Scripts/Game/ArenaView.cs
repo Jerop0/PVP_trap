@@ -7,10 +7,10 @@ using Kind = RuneTrap.Particles.Kind;
 namespace RuneTrap
 {
     // One battlefield: ground, cover, surroundings, light, weather and the shrinking danger zone. Each region is built differently.
-    public class ArenaView
+    public partial class ArenaView
     {
         const int Segments = 72;
-        const float Outer = 30f;
+        const float Outer = 80f;
         class Mood { public Color Sun, Sky, Fog, Flame, Edge; public float SunPower, Near, Far; public int Ground; public Kind Weather; public Color WeatherColor; public float WeatherSpeed, WeatherSize; }
 
         static readonly Dictionary<Region, Mood> moods = new Dictionary<Region, Mood>
@@ -72,6 +72,8 @@ namespace RuneTrap
             flames.Clear();
             lamps.Clear();
             markers.Clear();
+            posts.Clear();
+            packs.Clear();
 
             // A saved region gets warmer light and loses most of its fog.
             Color warm = new Color(1f, 0.95f, 0.85f);
@@ -95,6 +97,7 @@ namespace RuneTrap
             ground.mainTextureScale = Vector2.one * (mood.Ground == 1 ? 0.13f : 0.16f);
             ground.SetColor("_RimColor", Color.clear);
             if (mood.Ground == 1) ground.SetColor("_Emission", new Color(0.25f, 0.12f, 0.08f));
+            if (arena.Boxed) { BuildMap(ground); SetRing(arena.Radius); return; }
             var floor = new MeshBuilder();
             floor.Disc(Vector3.zero, 34, 48);
             Look.Mesh("Ground", Named(floor), ground, root.transform);
@@ -119,6 +122,7 @@ namespace RuneTrap
                 if (lava && lamps.Count < 2) Lamp(new Vector3(p.X, 1, p.Z), mood.Flame, 7);
             }
             Banners();
+            foreach (V2 p in arena.Packs) packs.Add(MakePack(p));
             SetRing(arena.Radius);
         }
 
@@ -226,22 +230,26 @@ namespace RuneTrap
             for (int i = 0; i < 11; i++)
             {
                 float a = -85 + i * 17 + b.Rand(-4, 4), far = b.Rand(20, 28);
-                Vector3 p = Quaternion.Euler(0, a, 0) * Vector3.forward * far;
-                b.Move(p, a, 1);
-                switch (def.Region)
-                {
-                    case Region.Crypt: b.Color = new Color(0.25f, 0.29f, 0.4f); b.Box(new Vector3(0, 2, 0), new Vector3(3.2f, 4, 3.2f)); b.Tube(new Vector3(0, 4, 0), 2.4f, 2.5f, 0, 4); break;
-                    case Region.Ember: b.Color = new Color(0.2f, 0.13f, 0.13f); b.Tube(Vector3.zero, b.Rand(6, 12), 4.5f, 1.1f, 7, 0.15f); break;
-                    case Region.Frost: b.Color = new Color(0.75f, 0.86f, 1f); b.Tube(Vector3.zero, b.Rand(6, 13), 5, 0, 6, 0.15f); break;
-                    case Region.Rot: b.Color = new Color(0.17f, 0.2f, 0.12f); b.Box(new Vector3(0, 3, 0), new Vector3(2.6f, 6, 2.6f), 0.8f); b.Tube(new Vector3(0, 6, 0), 3, 1.7f, 0, 5); break;
-                    default:
-                        b.Color = restored ? new Color(0.55f, 0.55f, 0.62f) : new Color(0.33f, 0.27f, 0.36f);
-                        b.Box(new Vector3(0, 3, 0), new Vector3(3, 6 + (i % 3) * 2, 3)); b.Color = restored ? new Color(0.35f, 0.5f, 0.75f) : new Color(0.24f, 0.18f, 0.26f); b.Tube(new Vector3(0, 6 + (i % 3), 0), restored || i % 2 == 0 ? 3.4f : 1, 2.3f, restored || i % 2 == 0 ? 0 : 1.6f, 4);
-                        if (!restored && def.Region == Region.Capital && i % 3 == 0) flames.Add(p + Vector3.up * 5);
-                        break;
-                }
+                Skyline(b, Quaternion.Euler(0, a, 0) * Vector3.forward * far, a, i);
             }
             Details(b, radius);
+        }
+
+        void Skyline(MeshBuilder b, Vector3 p, float turn, int i)
+        {
+            b.Move(p, turn, 1);
+            switch (def.Region)
+            {
+                case Region.Crypt: b.Color = new Color(0.25f, 0.29f, 0.4f); b.Box(new Vector3(0, 2, 0), new Vector3(3.2f, 4, 3.2f)); b.Tube(new Vector3(0, 4, 0), 2.4f, 2.5f, 0, 4); break;
+                case Region.Ember: b.Color = new Color(0.2f, 0.13f, 0.13f); b.Tube(Vector3.zero, b.Rand(6, 12), 4.5f, 1.1f, 7, 0.15f); break;
+                case Region.Frost: b.Color = new Color(0.75f, 0.86f, 1f); b.Tube(Vector3.zero, b.Rand(6, 13), 5, 0, 6, 0.15f); break;
+                case Region.Rot: b.Color = new Color(0.17f, 0.2f, 0.12f); b.Box(new Vector3(0, 3, 0), new Vector3(2.6f, 6, 2.6f), 0.8f); b.Tube(new Vector3(0, 6, 0), 3, 1.7f, 0, 5); break;
+                default:
+                    b.Color = restored ? new Color(0.55f, 0.55f, 0.62f) : new Color(0.33f, 0.27f, 0.36f);
+                    b.Box(new Vector3(0, 3, 0), new Vector3(3, 6 + (i % 3) * 2, 3)); b.Color = restored ? new Color(0.35f, 0.5f, 0.75f) : new Color(0.24f, 0.18f, 0.26f); b.Tube(new Vector3(0, 6 + (i % 3), 0), restored || i % 2 == 0 ? 3.4f : 1, 2.3f, restored || i % 2 == 0 ? 0 : 1.6f, 4);
+                    if (!restored && def.Region == Region.Capital && i % 3 == 0) flames.Add(p + Vector3.up * 5);
+                    break;
+            }
         }
 
         void Details(MeshBuilder b, float radius)
@@ -251,23 +259,28 @@ namespace RuneTrap
             {
                 float a = b.Rand(0, 360), r = Mathf.Sqrt(b.Rand(0.02f, 1)) * (radius + 5);
                 Vector3 p = Quaternion.Euler(0, a, 0) * Vector3.forward * r;
-                b.Move(p, a, 1);
-                bool outside = r > radius + 0.4f;
-                switch (def.Region)
-                {
-                    case Region.Frost: b.Color = Color.white; b.Rock(Vector3.zero, new Vector3(b.Rand(0.3f, 0.8f), 0.12f, b.Rand(0.3f, 0.7f)), 0.1f); break;
-                    case Region.Ember: b.Color = new Color(0.25f, 0.2f, 0.2f); b.Rock(Vector3.zero, Vector3.one * b.Rand(0.12f, outside ? 0.6f : 0.25f)); break;
-                    case Region.Rot:
-                        if (i % 4 == 0) { b.Color = new Color(0.75f, 0.45f, 0.6f); b.Tube(Vector3.zero, 0.2f, 0.03f, 0.03f, 4); b.Tube(Vector3.up * 0.18f, 0.1f, 0.13f, 0, 6); }
-                        else for (int k = 0; k < 4; k++) { b.Color = new Color(0.36f, 0.5f, 0.2f) * b.Rand(0.8f, 1.2f); b.Blade(new Vector3(b.Rand(-0.15f, 0.15f), 0, b.Rand(-0.15f, 0.15f)), b.Rand(0.15f, 0.42f), 0.035f, b.Rand(0, 180), 0.1f); }
-                        break;
-                    default:
-                        if (i % 3 == 0) { b.Color = new Color(0.42f, 0.45f, 0.53f) * b.Rand(0.85f, 1.1f); b.Rock(Vector3.zero, new Vector3(b.Rand(0.1f, 0.3f), 0.1f, b.Rand(0.1f, 0.3f))); }
-                        else if (def.Region != Region.Capital || restored) for (int k = 0; k < 5; k++) { b.Color = Color.Lerp(new Color(0.26f, 0.42f, 0.32f), new Color(0.4f, 0.55f, 0.35f), b.Rand(0, 1)); b.Blade(new Vector3(b.Rand(-0.18f, 0.18f), 0, b.Rand(-0.18f, 0.18f)), b.Rand(0.12f, 0.32f), 0.03f, b.Rand(0, 180), 0.08f); }
-                        break;
-                }
-                if (def.Region == Region.Crypt && outside && i % 5 == 0) { b.Color = new Color(0.45f, 0.49f, 0.58f); b.Box(new Vector3(0, 0.4f, 0), new Vector3(0.5f, 0.8f, 0.14f), 0.85f); }
+                Detail(b, p, a, r > radius + 0.4f, i);
             }
+        }
+
+        // One small thing on the ground.
+        void Detail(MeshBuilder b, Vector3 p, float turn, bool outside, int i)
+        {
+            b.Move(p, turn, 1);
+            switch (def.Region)
+            {
+                case Region.Frost: b.Color = Color.white; b.Rock(Vector3.zero, new Vector3(b.Rand(0.3f, 0.8f), 0.12f, b.Rand(0.3f, 0.7f)), 0.1f); break;
+                case Region.Ember: b.Color = new Color(0.25f, 0.2f, 0.2f); b.Rock(Vector3.zero, Vector3.one * b.Rand(0.12f, outside ? 0.6f : 0.25f)); break;
+                case Region.Rot:
+                    if (i % 4 == 0) { b.Color = new Color(0.75f, 0.45f, 0.6f); b.Tube(Vector3.zero, 0.2f, 0.03f, 0.03f, 4); b.Tube(Vector3.up * 0.18f, 0.1f, 0.13f, 0, 6); }
+                    else for (int k = 0; k < 4; k++) { b.Color = new Color(0.36f, 0.5f, 0.2f) * b.Rand(0.8f, 1.2f); b.Blade(new Vector3(b.Rand(-0.15f, 0.15f), 0, b.Rand(-0.15f, 0.15f)), b.Rand(0.15f, 0.42f), 0.035f, b.Rand(0, 180), 0.1f); }
+                    break;
+                default:
+                    if (i % 3 == 0) { b.Color = new Color(0.42f, 0.45f, 0.53f) * b.Rand(0.85f, 1.1f); b.Rock(Vector3.zero, new Vector3(b.Rand(0.1f, 0.3f), 0.1f, b.Rand(0.1f, 0.3f))); }
+                    else if (def.Region != Region.Capital || restored) for (int k = 0; k < 5; k++) { b.Color = Color.Lerp(new Color(0.26f, 0.42f, 0.32f), new Color(0.4f, 0.55f, 0.35f), b.Rand(0, 1)); b.Blade(new Vector3(b.Rand(-0.18f, 0.18f), 0, b.Rand(-0.18f, 0.18f)), b.Rand(0.12f, 0.32f), 0.03f, b.Rand(0, 180), 0.08f); }
+                    break;
+            }
+            if (def.Region == Region.Crypt && outside && i % 5 == 0) { b.Color = new Color(0.45f, 0.49f, 0.58f); b.Box(new Vector3(0, 0.4f, 0), new Vector3(0.5f, 0.8f, 0.14f), 0.85f); }
         }
 
         // The banners of the original courtyard, in the court and in every saved region.
@@ -291,6 +304,7 @@ namespace RuneTrap
         public void Draw(Particles dust, Vector3 focus)
         {
             float t = Time.time;
+            Shader.SetGlobalVector("_RuneHero", new Vector4(focus.x, focus.z, 0, 0));        // tall grass bends away here
             for (int i = 0; i < lamps.Count; i++) lamps[i].intensity = 1.7f + 0.5f * Mathf.PerlinNoise(t * 5, i * 9.1f);
             foreach (Vector3 f in flames) if (Particles.Now(14)) dust.One(Kind.Flame, f + Random.insideUnitSphere * 0.08f, Vector3.up * 1.1f, mood.Flame, f.y > 4 ? 2.6f : 0.65f, 0.5f);
             if (Particles.Now(restored ? 8 : 22))
@@ -322,10 +336,11 @@ namespace RuneTrap
                     t[k + 3] = v + 1; t[k + 4] = v + 3; t[k + 5] = v + 2;
                 }
                 danger.triangles = t;
-                danger.bounds = new Bounds(Vector3.zero, new Vector3(70, 2, 70));
+                danger.bounds = new Bounds(Vector3.zero, new Vector3(200, 2, 200));
             }
             bool closing = radius < def.Radius - 0.05f;
             dangerObject.SetActive(closing);
+            edge.enabled = closing || !def.Boxed;
             edge.sharedMaterial.color = closing ? new Color(1f, 0.32f, 0.22f, 0.95f) : new Color(mood.Edge.r, mood.Edge.g, mood.Edge.b, 0.45f);
         }
 
