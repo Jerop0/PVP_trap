@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace RuneTrap.Core
 {
     // Lifetime counters. Quests and achievements read them. Only add at the end.
-    public enum Stat { Missions, Kills, Spells, Duels, Bosses, Stars, Upgrades, Damage, Healing, Hunts }
+    public enum Stat { Missions, Kills, Spells, Duels, Bosses, Stars, Upgrades, Damage, Healing, Hunts, Battles, Traps, Takedowns, Guns }
 
     public class Achievement
     {
@@ -25,10 +25,17 @@ namespace RuneTrap.Core
             new Achievement("Archmage", "Cast 3000 spells", Stat.Spells, 3000, 1200),
             new Achievement("Bell Breaker", "Beat 5 bosses", Stat.Bosses, 5, 300),
             new Achievement("Boss Breaker", "Beat 25 bosses", Stat.Bosses, 25, 1000, 72),
-            new Achievement("Duelist", "Win 25 duels", Stat.Duels, 25, 800, 73),
+            new Achievement("Duelist", "Win 25 one against one battles", Stat.Duels, 25, 800, 73),
             new Achievement("Star Gazer", "Earn 30 stars", Stat.Stars, 30, 500),
             new Achievement("Constellation", "Earn all 90 stars", Stat.Stars, 90, 3000),
-            new Achievement("Blacksmith's Friend", "Upgrade equipment 20 times", Stat.Upgrades, 20, 400),
+            new Achievement("Blacksmith's Friend", "Upgrade guns or equipment 20 times", Stat.Upgrades, 20, 400),
+            new Achievement("Two Sides", "Spring 25 rune traps", Stat.Traps, 25, 250),
+            new Achievement("Trap Setter", "Spring 250 rune traps", Stat.Traps, 250, 1200, 75),
+            new Achievement("Team Player", "Win 10 battles", Stat.Battles, 10, 300),
+            new Achievement("Warlord", "Win 100 battles", Stat.Battles, 100, 2000, 76),
+            new Achievement("Gunslinger", "Take down 100 rivals", Stat.Takedowns, 100, 400),
+            new Achievement("Storm of Lead", "Take down 1000 rivals", Stat.Takedowns, 1000, 2000),
+            new Achievement("Armoury", "Own every gun", Stat.Guns, 11, 1500, 86),
         };
     }
 
@@ -41,18 +48,20 @@ namespace RuneTrap.Core
 
         static readonly Quest[] Daily =
         {
-            new Quest("Win 2 missions", Stat.Missions, 2, 60, 1), new Quest("Defeat 15 enemies", Stat.Kills, 15, 50, 1), new Quest("Cast 40 spells", Stat.Spells, 40, 40, 1),
-            new Quest("Win a duel", Stat.Duels, 1, 60, 1), new Quest("Beat a boss", Stat.Bosses, 1, 80, 2), new Quest("Upgrade an item", Stat.Upgrades, 1, 40, 1),
+            new Quest("Win 2 missions", Stat.Missions, 2, 60, 1), new Quest("Win a battle", Stat.Battles, 1, 60, 1), new Quest("Spring 5 rune traps", Stat.Traps, 5, 60, 1),
+            new Quest("Defeat 15 enemies", Stat.Kills, 15, 50, 1), new Quest("Take down 10 rivals", Stat.Takedowns, 10, 60, 1), new Quest("Cast 30 spells", Stat.Spells, 30, 40, 1),
+            new Quest("Beat a boss", Stat.Bosses, 1, 80, 2), new Quest("Win a duel", Stat.Duels, 1, 60, 1), new Quest("Upgrade a gun or an item", Stat.Upgrades, 1, 40, 1),
         };
         static readonly Quest[] Weekly =
         {
-            new Quest("Win 12 missions", Stat.Missions, 12, 300, 5), new Quest("Beat 5 bosses", Stat.Bosses, 5, 350, 6), new Quest("Defeat 100 enemies", Stat.Kills, 100, 300, 5), new Quest("Win 5 duels", Stat.Duels, 5, 300, 5),
+            new Quest("Win 12 missions", Stat.Missions, 12, 300, 5), new Quest("Win 8 battles", Stat.Battles, 8, 350, 6), new Quest("Beat 5 bosses", Stat.Bosses, 5, 350, 6), new Quest("Spring 40 rune traps", Stat.Traps, 40, 300, 5),
+            new Quest("Defeat 100 enemies", Stat.Kills, 100, 300, 5), new Quest("Take down 60 rivals", Stat.Takedowns, 60, 300, 5), new Quest("Win 5 duels", Stat.Duels, 5, 300, 5),
         };
 
         // The same for every player on the same day (or week). Three daily, two weekly.
         public static Quest Get(int slot, int day)
         {
-            return slot < 3 ? Daily[(day * 5 + slot * 2 + (day / 6 & 1)) % Daily.Length] : Weekly[(day / 7 + (slot - 3) * 2) % Weekly.Length];
+            return slot < 3 ? Daily[(day * 5 + slot * 3 + day / 9 % 3) % Daily.Length] : Weekly[(day / 7 + (slot - 3) * 2) % Weekly.Length];
         }
         public const int Count = 5;
     }
@@ -62,12 +71,13 @@ namespace RuneTrap.Core
         public int Gold, Xp, Iron, Dust, Threads, Levels, NewStars;
         public Item? Item;
         public bool FirstClear, Trophy;
+        public int Rating, Change;          // bot league
     }
 
     // Everything the player owns. No Unity here, so it can be tested and checked by a server.
     public class Profile
     {
-        public const int Version = 3, MaxItems = 60;
+        public const int Version = 4, MaxItems = 60;
         public readonly Progress[] Heroes = { new Progress(), new Progress(), new Progress(), new Progress() };
         public int Vocation { get; private set; } = -1;
         public ClassId Class { get { return (ClassId)Math.Max(0, Vocation); } }
@@ -82,15 +92,23 @@ namespace RuneTrap.Core
         public readonly List<Item> Bag = new List<Item>();
         public readonly int[] Worn = new int[Items.Slots];              // place in the bag + 1, 0 = nothing
         public readonly HashSet<int> Owned = new HashSet<int>();        // cosmetics
-        public readonly int[] Wears = new int[7];                       // cosmetic id per kind
-        public readonly int[] Stats = new int[10];
+        public readonly int[] Wears = new int[Looks];                   // cosmetic id per kind
+        const int Looks = 8;
+        public readonly int[] Stats = new int[14];
+        readonly int[] guns = new int[Guns.All.Length];                 // 0 = not owned, otherwise rank + 1
+        public readonly int[] League = new int[Modes.All.Length], LeagueWins = new int[Modes.All.Length], LeagueGames = new int[Modes.All.Length];      // against bots, per mode
         public int Claimed;                                             // achievements, one bit each
         public int QuestDay = -1, LoginDay = -1, LoginStreak, WinDay = -1;
         public readonly int[] QuestStart = new int[Quest.Count];        // the counter when the quest began
         public int QuestClaimed;                                        // bits
         public int IntroSeen;
 
-        public Profile() { for (int i = 0; i < 7; i++) Wears[i] = Cosmetics.Default((CosmeticKind)i).Id; }
+        public Profile()
+        {
+            for (int i = 0; i < Looks; i++) Wears[i] = Cosmetics.Default((CosmeticKind)i).Id;
+            for (int i = 0; i < League.Length; i++) League[i] = Scoring.StartRating;
+            StarterGuns();
+        }
 
         // Once and for good. There is no other way to set a vocation.
         public bool Choose(ClassId id)
@@ -239,6 +257,101 @@ namespace RuneTrap.Core
             return true;
         }
 
+        // ---------------- guns ----------------
+
+        void StarterGuns()
+        {
+            foreach (GunDef g in Guns.All) if (g.Price == 0 && guns[g.Id] == 0) guns[g.Id] = 1;
+            CountGuns();
+        }
+        void CountGuns() { int n = 0; foreach (int g in guns) if (g > 0) n++; Stats[(int)Stat.Guns] = n; }
+
+        public bool OwnsGun(int id) { return id >= 0 && id < guns.Length && guns[id] > 0; }
+        public int GunRank(int id) { return OwnsGun(id) ? guns[id] - 1 : 0; }
+
+        public bool BuyGun(int id)
+        {
+            if (Vocation < 0 || id < 0 || id >= guns.Length || guns[id] > 0) return false;
+            GunDef g = Guns.All[id];
+            if (Hero.Level < g.Level || !Take(g.Price)) return false;
+            guns[id] = 1;
+            CountGuns();
+            return true;
+        }
+
+        public bool ForgeGun(int id)
+        {
+            if (Vocation < 0 || !OwnsGun(id)) return false;
+            int rank = GunRank(id);
+            if (rank >= Guns.MaxRank || !Take(Guns.RankGold(rank), Guns.RankIron(rank))) return false;
+            guns[id]++;
+            Stats[(int)Stat.Upgrades]++;
+            return true;
+        }
+
+        // Light weapons go into the second hand by themselves.
+        public bool EquipGun(int id)
+        {
+            if (Vocation < 0 || !OwnsGun(id)) return false;
+            Loadout = Guns.All[id].Side ? Loadout.Arm(Loadout.Gun, id) : Loadout.Arm(id, Loadout.Side);
+            return true;
+        }
+
+        // In the arena every gun is open to everybody.
+        public bool EquipArenaGun(int id)
+        {
+            if (Vocation < 0 || id < 0 || id >= Guns.All.Length) return false;
+            Arena = Guns.All[id].Side ? Arena.Arm(Arena.Gun, id) : Arena.Arm(id, Arena.Side);
+            return true;
+        }
+
+        // ---------------- battles ----------------
+
+        // How good the bots are that somebody with this rating meets, 0 to 1.
+        public static float BotSkill(int rating) { return Math.Max(0.05f, Math.Min(1f, (rating - 800) / 1200f)); }
+
+        // Pays one battle. score: 1 won, 0.5 draw, 0 lost. place: showdown only, 1 = last one standing. rank: 0 = most points of the own team.
+        // league: against bots, moves the bot league. Online battles are rated by the server.
+        public Reward FinishBattle(ModeDef mode, double score, int place, int rank, Fighter me, float seconds, bool league)
+        {
+            var r = new Reward { Rating = League[mode.Id] };
+            bool won = score > 0.9;
+            float length = Math.Max(0.3f, Math.Min(1.7f, seconds / 150f));
+            int level = Math.Min(40, Hero.Level);
+            r.Gold = (int)(((won ? 70 : score > 0.4 ? 50 : 35) + 4 * level) * length);
+            r.Xp = (int)(((won ? 60 : score > 0.4 ? 45 : 34) + 9 * level) * length);
+            r.Iron = won ? 1 + (int)(length * 2) : 1;
+            r.Dust = won ? 1 : 0;
+            Stats[(int)Stat.Takedowns] += me.Kills;
+            Stats[(int)Stat.Traps] += me.Traps;
+            if (won)
+            {
+                Stats[(int)Stat.Battles]++;
+                if (mode.Rule == Rule.Rounds) Stats[(int)Stat.Duels]++;
+                if (mode.Rule == Rule.Raid) { Stats[(int)Stat.Bosses]++; r.Dust += 2; r.Iron += 3; }
+            }
+            if (league && mode.Ladder)
+            {
+                LeagueGames[mode.Id]++;
+                if (won) LeagueWins[mode.Id]++;
+                int change;
+                if (mode.Rule == Rule.Showdown) change = Places[Math.Max(1, Math.Min(Places.Length, place)) - 1];
+                else
+                {
+                    // Bots are always as strong as the rating says, so winning half of the battles keeps it where it is. In a big team the own part counts too.
+                    change = Scoring.Elo(1000, 1000, score);
+                    if (mode.Size >= 3) change += 4 - 8 * Math.Min(mode.Size - 1, Math.Max(0, rank)) / (mode.Size - 1);
+                }
+                int before = League[mode.Id];
+                League[mode.Id] = Math.Max(0, before + change);
+                r.Rating = League[mode.Id];
+                r.Change = r.Rating - before;
+            }
+            Pay(r);
+            return r;
+        }
+        static readonly int[] Places = { 30, 20, 11, 4, -4, -10, -16, -20 };
+
         // ---------------- skills ----------------
 
         public bool Equip(int slot, int ability)
@@ -300,6 +413,8 @@ namespace RuneTrap.Core
         public Build MissionBuild()
         {
             var b = new Build { Class = Classes.Get(Class), Progress = Hero, Gear = TotalPower(), Loadout = Loadout.Legal(Classes.Get(Class), Hero.Level) ? Loadout : Loadout.Starter };
+            b.GunRank = GunRank(b.Loadout.Gun);
+            b.SideRank = GunRank(b.Loadout.Side);
             Array.Copy(Ranks, b.Ranks, 7);
             return b;
         }
@@ -348,7 +463,7 @@ namespace RuneTrap.Core
             Item? w = WornIn(ItemSlot.Weapon);
             return new PlayerInfo
             {
-                Class = Class, Weapon = w.HasValue ? (int)w.Value.Info.Rarity : 0, Outfit = Wears[0], Wings = Wears[1], Aura = Wears[2], Spells = Wears[5], Title = Wears[6],
+                Class = Class, Weapon = w.HasValue ? (int)w.Value.Info.Rarity : 0, Outfit = Wears[0], Wings = Wears[1], Aura = Wears[2], Spells = Wears[5], Title = Wears[6], Skin = Wears[7],
                 Level = Hero.Level, Loadout = FairLoadout, Name = name
             };
         }
@@ -419,7 +534,7 @@ namespace RuneTrap.Core
             Stats[(int)Stat.Spells] += me.SpellCasts;
             Stats[(int)Stat.Damage] += (int)me.Dealt;
             Stats[(int)Stat.Healing] += (int)me.Healed;
-            Hero.Train(me.WeaponHits, me.SpellCasts);
+            Hero.Train((me.WeaponHits + 5) / 6, me.SpellCasts);         // guns hit far more often than the old weapons did
         }
 
         // ---------------- saving ----------------
@@ -445,13 +560,17 @@ namespace RuneTrap.Core
             Bag.Clear();
             Owned.Clear();
             Array.Clear(Worn, 0, Worn.Length);
-            for (int i = 0; i < 7; i++) Wears[i] = Cosmetics.Default((CosmeticKind)i).Id;
+            for (int i = 0; i < Looks; i++) Wears[i] = Cosmetics.Default((CosmeticKind)i).Id;
+            for (int i = 0; i < guns.Length; i++) guns[i] = Clamp(get("gun." + i, 0), 0, Guns.MaxRank + 1);
+            for (int i = 0; i < League.Length; i++) { League[i] = Clamp(get("lg." + i, Scoring.StartRating), 0, 9999); LeagueWins[i] = Math.Max(0, get("lw." + i, 0)); LeagueGames[i] = Math.Max(0, get("ln." + i, 0)); }
+            StarterGuns();
             if (get("rt.v", 0) < 3) { MigrateGear(get); return; }
 
             Iron = Math.Max(0, get("iron", 0)); Dust = Math.Max(0, get("dust", 0)); Threads = Math.Max(0, get("threads", 0));
-            Loadout = new Loadout { A = get("lo.a", 0), B = get("lo.b", 1), C = get("lo.c", 2), Passive = get("lo.p", -1) };
+            Loadout = new Loadout { A = get("lo.a", 0), B = get("lo.b", 1), C = get("lo.c", 2), Passive = get("lo.p", -1) }.Arm(Hand("lo.g", Guns.Warden, get), Hand("lo.s", Guns.Sidewinder, get));
             if (Vocation >= 0 && !Loadout.Legal(Classes.Get(Class), Hero.Level)) Loadout = Loadout.Starter;
-            Arena = new Loadout { A = get("la.a", 0), B = get("la.b", 1), C = get("la.c", 2), Passive = get("la.p", -1) };
+            Arena = new Loadout { A = get("la.a", 0), B = get("la.b", 1), C = get("la.c", 2), Passive = get("la.p", -1) }.Arm(get("la.g", Guns.Warden), get("la.s", Guns.Sidewinder));
+            if (Vocation >= 0 && !Arena.Legal(Classes.Get(Class), NetConfig.DuelLevel)) Arena = Loadout.Starter;
             for (int i = 0; i < 7; i++) Ranks[i] = Clamp(get("rank." + i, 0), 0, Classes.MaxRank);
             Talent1 = Hero.Level >= Classes.TalentLevel ? Clamp(get("tal.1", 0), 0, 2) : 0;
             Talent2 = Hero.Level >= Classes.Talent2Level ? Clamp(get("tal.2", 0), 0, 2) : 0;
@@ -463,13 +582,19 @@ namespace RuneTrap.Core
                 if (w > 0 && w <= Bag.Count && (int)Bag[w - 1].Info.Slot == s && Items.Fits(Bag[w - 1].Info, Class, Progress.MaxLevel)) Worn[s] = w;
             }
             foreach (Cosmetic c in Cosmetics.All) if (get("cos." + c.Id, 0) == 1) Owned.Add(c.Id);
-            for (int i = 0; i < 7; i++) { int w = get("cw." + i, -1); Cosmetic c = Cosmetics.Get(w); if (c != null && (int)c.Kind == i && OwnsLook(w)) Wears[i] = w; }
+            for (int i = 0; i < Looks; i++) { int w = get("cw." + i, -1); Cosmetic c = Cosmetics.Get(w); if (c != null && (int)c.Kind == i && OwnsLook(w)) Wears[i] = w; }
             for (int i = 0; i < Stats.Length; i++) Stats[i] = Math.Max(0, get("st." + i, 0));
             Claimed = get("ach", 0); QuestDay = get("q.day", -1); LoginDay = get("q.login", -1); LoginStreak = Math.Max(0, get("q.streak", 0)); WinDay = get("q.win", -1); QuestClaimed = get("q.done", 0);
             for (int i = 0; i < Quest.Count; i++) QuestStart[i] = get("q." + i, 0);
+            // The list of quests has changed with the guns: today's quests start counting now.
+            if (get("rt.v", 0) < 4 && QuestDay >= 0) for (int i = 0; i < Quest.Count; i++) QuestStart[i] = Stats[(int)Quest.Get(i, QuestDay).Stat];
+            CountGuns();
             IntroSeen = get("intro", 0);
             if (Vocation >= 0) StarterGear();
         }
+
+        // A gun of the mission loadout must be owned.
+        int Hand(string key, int start, Func<string, int, int> get) { int id = get(key, start); return OwnsGun(id) && Guns.All[id].Side == Guns.All[start].Side ? id : start; }
 
         void LoadStars(Func<string, int, int> get)
         {
@@ -541,7 +666,11 @@ namespace RuneTrap.Core
             set("iron", Iron); set("dust", Dust); set("threads", Threads);
             set("lo.a", Loadout.A); set("lo.b", Loadout.B); set("lo.c", Loadout.C); set("lo.p", Loadout.Passive);
             set("la.a", Arena.A); set("la.b", Arena.B); set("la.c", Arena.C); set("la.p", Arena.Passive);
-            for (int i = 0; i < 7; i++) { set("rank." + i, Ranks[i]); set("cw." + i, Wears[i]); }
+            set("lo.g", Loadout.Gun); set("lo.s", Loadout.Side); set("la.g", Arena.Gun); set("la.s", Arena.Side);
+            for (int i = 0; i < guns.Length; i++) set("gun." + i, guns[i]);
+            for (int i = 0; i < League.Length; i++) { set("lg." + i, League[i]); set("lw." + i, LeagueWins[i]); set("ln." + i, LeagueGames[i]); }
+            for (int i = 0; i < 7; i++) set("rank." + i, Ranks[i]);
+            for (int i = 0; i < Looks; i++) set("cw." + i, Wears[i]);
             set("tal.1", Talent1); set("tal.2", Talent2); set("tal.3", Focus);
             set("bag.n", Bag.Count);
             for (int i = 0; i < Bag.Count; i++) set("bag." + i, Bag[i].Pack());

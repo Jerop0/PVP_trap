@@ -263,7 +263,7 @@ public class NetworkTests
     [Fact]
     public void Illegal_player_data_is_refused()
     {
-        var p = new PlayerInfo { Class = ClassId.Hunter, Outfit = 0, Wings = 20, Aura = 30, Spells = 60, Title = 70, Loadout = Loadout.Starter, Name = "Ann" };
+        var p = new PlayerInfo { Class = ClassId.Hunter, Outfit = 0, Wings = 20, Aura = 30, Spells = 60, Title = 70, Skin = 80, Loadout = Loadout.Starter, Name = "Ann" };
         Assert.Equal("Ann", PlayerInfo.Read(new BinaryReader(new MemoryStream(p.Write()))).Name);
         p.Loadout = Loadout.Starter.Arm(Guns.Sidewinder, Guns.Warden);       // a pistol in the wrong place
         Assert.Throws<InvalidDataException>(() => PlayerInfo.Read(new BinaryReader(new MemoryStream(p.Write()))));

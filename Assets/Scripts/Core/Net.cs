@@ -223,7 +223,7 @@ namespace RuneTrap.Core
     public struct PlayerInfo
     {
         public ClassId Class;
-        public int Weapon, Outfit, Wings, Aura, Spells, Title, Level;      // looks only
+        public int Weapon, Outfit, Wings, Aura, Spells, Title, Level, Skin;      // looks only
         public Loadout Loadout;
         public string Name;
 
@@ -232,7 +232,7 @@ namespace RuneTrap.Core
             var s = new MemoryStream();
             var w = new BinaryWriter(s);
             w.Write(NetConfig.Version);
-            w.Write((byte)Class); w.Write((byte)Weapon); w.Write((byte)Outfit); w.Write((byte)Wings); w.Write((byte)Aura); w.Write((byte)Spells); w.Write((byte)Title); w.Write((byte)Level);
+            w.Write((byte)Class); w.Write((byte)Weapon); w.Write((byte)Outfit); w.Write((byte)Wings); w.Write((byte)Aura); w.Write((byte)Spells); w.Write((byte)Title); w.Write((byte)Level); w.Write((byte)Skin);
             w.Write((byte)Loadout.A); w.Write((byte)Loadout.B); w.Write((byte)Loadout.C); w.Write((sbyte)Loadout.Passive); w.Write((byte)Loadout.Gun); w.Write((byte)Loadout.Side);
             string n = Name ?? "";
             w.Write(n.Length > 20 ? n.Substring(0, 20) : n);
@@ -244,10 +244,10 @@ namespace RuneTrap.Core
             if (r.ReadByte() != NetConfig.Version) throw new VersionException();
             int c = r.ReadByte();
             if (c >= Classes.All.Length) throw new InvalidDataException();
-            var p = new PlayerInfo { Class = (ClassId)c, Weapon = r.ReadByte(), Outfit = r.ReadByte(), Wings = r.ReadByte(), Aura = r.ReadByte(), Spells = r.ReadByte(), Title = r.ReadByte(), Level = r.ReadByte() };
+            var p = new PlayerInfo { Class = (ClassId)c, Weapon = r.ReadByte(), Outfit = r.ReadByte(), Wings = r.ReadByte(), Aura = r.ReadByte(), Spells = r.ReadByte(), Title = r.ReadByte(), Level = r.ReadByte(), Skin = r.ReadByte() };
             p.Loadout = new Loadout { A = r.ReadByte(), B = r.ReadByte(), C = r.ReadByte(), Passive = r.ReadSByte(), Gun = r.ReadByte(), Side = r.ReadByte() };
             p.Name = r.ReadString();
-            bool ok = p.Weapon < Items.Tiers && Is(p.Outfit, CosmeticKind.Outfit) && Is(p.Wings, CosmeticKind.Wings) && Is(p.Aura, CosmeticKind.Aura) && Is(p.Spells, CosmeticKind.Spells) && Is(p.Title, CosmeticKind.Title);
+            bool ok = p.Weapon < Items.Tiers && Is(p.Outfit, CosmeticKind.Outfit) && Is(p.Wings, CosmeticKind.Wings) && Is(p.Aura, CosmeticKind.Aura) && Is(p.Spells, CosmeticKind.Spells) && Is(p.Title, CosmeticKind.Title) && Is(p.Skin, CosmeticKind.Gun);
             // An illegal loadout never reaches the fight.
             if (!ok || p.Name.Length > 20 || !p.Loadout.Legal(Classes.Get(p.Class), NetConfig.DuelLevel)) throw new InvalidDataException();
             return p;

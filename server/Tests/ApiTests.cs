@@ -191,7 +191,7 @@ public class ApiTests(Server server) : IClassFixture<Server>
         WebSocketClient w = server.Server.CreateWebSocketClient();
         w.ConfigureRequest = r => r.Headers.Authorization = "Bearer " + p.Token;
         WebSocket s = await w.ConnectAsync(new Uri(server.Server.BaseAddress, "/v1/play?" + query), default);
-        await Send(s, Msg.Info, new PlayerInfo { Class = c, Outfit = 0, Wings = 20, Aura = 30, Spells = 60, Title = 70, Loadout = Loadout.Starter, Name = "me" }.Write());
+        await Send(s, Msg.Info, new PlayerInfo { Class = c, Outfit = 0, Wings = 20, Aura = 30, Spells = 60, Title = 70, Skin = 80, Loadout = Loadout.Starter, Name = "me" }.Write());
         return s;
     }
 

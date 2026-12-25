@@ -120,7 +120,7 @@ namespace RuneTrap.Core
         public static readonly uint[] RarityColor = { 0xB5C2D4, 0x49C891, 0x658CFF, 0xB678FF, 0xF5C66A, 0xFF6A5A };
     }
 
-    public enum CosmeticKind { Outfit, Wings, Aura, Frame, Victory, Spells, Title }
+    public enum CosmeticKind { Outfit, Wings, Aura, Frame, Victory, Spells, Title, Gun }
 
     // Looks only. Nothing here ever changes damage, health, hit sizes or attack warnings.
     public class Cosmetic
@@ -150,6 +150,10 @@ namespace RuneTrap.Core
             C(60, CosmeticKind.Spells, "Natural", 0, 0, 0xFFFFFF), C(61, CosmeticKind.Spells, "Moonlight", 0, 300, 0xA0C0FF, 1), C(62, CosmeticKind.Spells, "Rose", 0, 300, 0xFF90C0, 2),
             C(70, CosmeticKind.Title, "Apprentice", 0, 0, 0xB5C2D4), C(71, CosmeticKind.Title, "Seal Bearer", 0, 0, 0xF5C66A, 0, "Finish the campaign"), C(72, CosmeticKind.Title, "Boss Breaker", 0, 0, 0xEF625F, 0, "Beat 25 bosses"),
             C(73, CosmeticKind.Title, "Duelist", 0, 0, 0x658CFF, 0, "Win 25 duels"), C(74, CosmeticKind.Title, "Defender of the Bell", 0, 0, 0xB678FF, 0, "Season reward"),
+            C(75, CosmeticKind.Title, "Trap Setter", 0, 0, 0xFFB65A, 0, "Spring 250 rune traps"), C(76, CosmeticKind.Title, "Warlord", 0, 0, 0xFF7A70, 0, "Win 100 battles"),
+            C(80, CosmeticKind.Gun, "Rune Steel", 0, 0, 0xFFFFFF), C(81, CosmeticKind.Gun, "Obsidian", 900, 0, 0x4A4658, 1), C(82, CosmeticKind.Gun, "Copperwork", 1800, 0, 0xD98A52, 1),
+            C(83, CosmeticKind.Gun, "Frostbite", 0, 200, 0x9ADCFF, 2), C(84, CosmeticKind.Gun, "Sunfire", 0, 260, 0xFFA040, 2), C(85, CosmeticKind.Gun, "Gravelight", 0, 260, 0x8AE8A0, 2),
+            C(86, CosmeticKind.Gun, "Gilded", 0, 0, 0xF5C66A, 1, "Own every gun"),
         };
 
         public static Cosmetic Get(int id) { foreach (Cosmetic c in All) if (c.Id == id) return c; return null; }

@@ -25,7 +25,7 @@ static class Make
         return new Battle(m, m.Maps[map >= 0 ? map : seed % m.Maps.Length], all, (uint)seed + 1);
     }
 
-    public static PlayerInfo Player(string name, ClassId c) => new() { Name = name, Class = c, Outfit = 0, Wings = 20, Aura = 30, Spells = 60, Title = 70, Level = 10, Loadout = Loadout.Starter };
+    public static PlayerInfo Player(string name, ClassId c) => new() { Name = name, Class = c, Outfit = 0, Wings = 20, Aura = 30, Spells = 60, Title = 70, Skin = 80, Level = 10, Loadout = Loadout.Starter };
     public static IEnumerable<ArenaDef> Maps => Modes.All.SelectMany(m => m.Maps).Distinct();
 }
 
@@ -557,5 +557,133 @@ public class BattleNetTests(ITestOutputHelper output)
         links[0].Close();
         room.Close();
         foreach (Link l in links) l.Close();
+    }
+}
+
+public class ArsenalTests
+{
+    static Profile Hero(ClassId c = ClassId.Hunter, int gold = 0) { var p = new Profile { Gold = gold, Iron = 500 }; p.Choose(c); return p; }
+    static Profile Copy(Profile p)
+    {
+        var save = new Dictionary<string, int>();
+        p.Save((k, v) => save[k] = v);
+        var q = new Profile();
+        q.Load((k, d) => save.TryGetValue(k, out int v) ? v : d);
+        return q;
+    }
+
+    [Fact]
+    public void Guns_need_level_and_gold_and_are_kept()
+    {
+        Profile p = Hero(gold: 700);
+        Assert.True(p.OwnsGun(Guns.Warden) && p.OwnsGun(Guns.Sidewinder) && p.OwnsGun(Guns.Blade));
+        Assert.False(p.BuyGun(Guns.Longwatch));             // level 7
+        Assert.False(p.EquipGun(Guns.Longwatch));
+        p.Hero.Level = 8;
+        Assert.False(p.BuyGun(Guns.Longwatch));             // 1000 gold
+        p.Gold = 3000;
+        Assert.True(p.BuyGun(Guns.Longwatch));
+        Assert.False(p.BuyGun(Guns.Longwatch));
+        Assert.Equal(2000, p.Gold);
+        Assert.True(p.EquipGun(Guns.Longwatch) && p.EquipGun(Guns.Blade));
+        Assert.True(p.ForgeGun(Guns.Longwatch) && p.ForgeGun(Guns.Longwatch));
+        Profile q = Copy(p);
+        Assert.Equal(2, q.GunRank(Guns.Longwatch));
+        Assert.Equal(Guns.Longwatch, q.Loadout.Gun);
+        Assert.Equal(Guns.Blade, q.Loadout.Side);
+        Build b = q.MissionBuild();
+        Assert.Equal(2, b.GunRank);
+        Assert.Equal(0, b.SideRank);
+        Assert.True(new Duel(b, Build.Fair(ClassId.Hunter, Loadout.Starter), Arenas.Court, 0).Fighters[0].ArmPower[0] > 1.07f);
+    }
+
+    [Fact]
+    public void The_arena_opens_every_gun_but_ignores_the_forge()
+    {
+        Profile p = Hero(gold: 9000);
+        p.Hero.Level = 30;
+        p.BuyGun(Guns.Bellbreaker);
+        for (int i = 0; i < 4; i++) Assert.True(p.ForgeGun(Guns.Bellbreaker));
+        Assert.True(p.EquipArenaGun(Guns.Bellbreaker) && p.EquipArenaGun(Guns.Judge));
+        Assert.False(p.OwnsGun(Guns.Judge));
+        Build b = p.FairBuild();
+        Assert.Equal(Guns.Bellbreaker, b.Loadout.Gun);
+        Assert.Equal(Guns.Judge, b.Loadout.Side);
+        Assert.Equal(0, b.GunRank);
+        Assert.Equal(Guns.Judge, Copy(p).Arena.Side);
+    }
+
+    [Fact]
+    public void Version_three_saves_keep_everything_and_get_the_starter_guns()
+    {
+        Profile p = Hero(ClassId.Shaman, 1234);
+        p.Hero.Level = 12;
+        p.FinishMission(0, 7);
+        p.NewDay(20000);
+        p.Stats[(int)Stat.Kills] = 900;
+        var save = new Dictionary<string, int>();
+        p.Save((k, v) => save[k] = v);
+        foreach (string k in save.Keys.Where(k => k.StartsWith("gun.") || k.StartsWith("lg.") || k.StartsWith("lw.") || k.StartsWith("ln.") || k is "lo.g" or "lo.s" or "la.g" or "la.s" or "cw.7" or "st.10" or "st.11" or "st.12" or "st.13").ToList()) save.Remove(k);
+        save["rt.v"] = 3;
+        for (int i = 0; i < 5; i++) save["q." + i] = 0;
+        var q = new Profile();
+        q.Load((k, d) => save.TryGetValue(k, out int v) ? v : d);
+        Assert.Equal(p.Gold, q.Gold);
+        Assert.Equal(12, q.Hero.Level);
+        Assert.Equal(p.StarCount, q.StarCount);
+        Assert.True(q.Loadout.Legal(Classes.Get(ClassId.Shaman), 12) && q.Loadout.Gun == Guns.Warden && q.Loadout.Side == Guns.Sidewinder);
+        Assert.Equal(1000, q.League[1]);
+        Assert.Equal(80, q.Wears[(int)CosmeticKind.Gun]);
+        for (int i = 0; i < Quest.Count; i++) Assert.Equal(0, q.QuestDone(i));          // 900 old kills do not finish a new quest
+    }
+
+    [Fact]
+    public void The_bot_league_moves_with_results_and_never_with_raids_or_online_battles()
+    {
+        Profile p = Hero();
+        var me = new Fighter { Kills = 7, Traps = 3 };
+        ModeDef team = Modes.Get("team"), raid = Modes.Get("raid"), alone = Modes.Get("showdown");
+        Reward won = p.FinishBattle(team, 1, 0, 0, me, 150, true);
+        Assert.Equal(20, won.Change);
+        Assert.Equal(1020, p.League[team.Id]);
+        Assert.True(won.Gold > 50 && won.Xp > 50);
+        Assert.Equal(-20, p.FinishBattle(team, 0, 0, 4, me, 150, true).Change);
+        Assert.Equal(0, p.FinishBattle(team, 1, 0, 0, me, 150, false).Change);
+        Assert.Equal(0, p.FinishBattle(raid, 1, 0, 0, me, 90, true).Change);
+        Assert.Equal(30, p.FinishBattle(alone, 1, 1, 0, me, 90, true).Change);
+        Assert.Equal(-20, p.FinishBattle(alone, 0, 8, 0, me, 20, true).Change);
+        Assert.Equal(35, p.Stats[(int)Stat.Takedowns] - 7);
+        Assert.Equal(4, p.Stats[(int)Stat.Battles]);
+        Assert.Equal(1, p.Stats[(int)Stat.Bosses]);
+        Assert.Equal(2, p.LeagueGames[team.Id]);
+        Assert.Equal(p.League[alone.Id], Copy(p).League[alone.Id]);
+        Assert.InRange(Profile.BotSkill(1000), 0.1, 0.25);
+        Assert.Equal(1, Profile.BotSkill(2400));
+    }
+
+    [Fact]
+    public void Quests_of_one_day_are_different_and_every_quest_appears()
+    {
+        var daily = new HashSet<string>(); var weekly = new HashSet<string>();
+        for (int day = 20000; day < 20100; day++)
+        {
+            string[] t = Enumerable.Range(0, Quest.Count).Select(i => Quest.Get(i, day).Text).ToArray();
+            Assert.Equal(Quest.Count, t.Distinct().Count());
+            for (int i = 0; i < 3; i++) daily.Add(t[i]);
+            weekly.Add(t[3]); weekly.Add(t[4]);
+        }
+        Assert.Equal(9, daily.Count);
+        Assert.Equal(7, weekly.Count);
+        Assert.True(Achievement.All.Length < 32);           // one bit each
+        Assert.Equal(Guns.All.Length, Achievement.All.Single(a => a.Stat == Stat.Guns).Need);
+    }
+
+    [Fact]
+    public void Losing_quickly_is_no_way_to_get_rich()
+    {
+        Profile p = Hero();
+        var me = new Fighter();
+        Reward quick = p.FinishBattle(Modes.Get("duel"), 0, 0, 0, me, 12, true), honest = p.FinishBattle(Modes.Get("team"), 1, 0, 1, me, 150, true);
+        Assert.True(quick.Gold < honest.Gold / 4);
     }
 }

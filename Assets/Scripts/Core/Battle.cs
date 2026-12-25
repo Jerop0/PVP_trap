@@ -72,7 +72,7 @@ namespace RuneTrap.Core
             return new Recruit
             {
                 Bot = true, Skill = skill, Team = team,
-                Info = new PlayerInfo { Class = c, Weapon = rng.Next(5), Outfit = rng.Next(5), Wings = 20, Aura = 30, Spells = 60, Title = 70, Level = NetConfig.DuelLevel, Loadout = l, Name = name }
+                Info = new PlayerInfo { Class = c, Weapon = rng.Next(5), Outfit = rng.Next(5), Wings = 20, Aura = 30, Spells = 60, Title = 70, Skin = rng.Next(5) == 0 ? 80 + rng.Next(6) : 80, Level = NetConfig.DuelLevel, Loadout = l, Name = name }
             };
         }
     }
