@@ -45,7 +45,7 @@ public class Admin(Db db, Hub hub, Seasons seasons, Shop shop, IConfiguration co
             string token = Secrets.NewToken();
             await db.Exec("insert into admin_sessions values ($1, $2, now() + interval '8 hours')", Secrets.Hash(token), a!.Id);
             return new { token, role = a.Role };
-        }).RequireRateLimiting("login");
+        }).RequireRateLimiting("admin");
 
         RouteGroupBuilder Group(int level) => app.MapGroup("/admin/api").AddEndpointFilter(async (c, next) =>
         {

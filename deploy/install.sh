@@ -33,7 +33,8 @@ domain=$(sed -n 's/^DOMAIN=//p' .env)
 mkdir -p backups secrets
 
 # Another website on this machine must not be disturbed.
-if [ -z "$(dc ps -q web 2>/dev/null || true)" ] && ss -ltnH '( sport = :80 or sport = :443 )' 2>/dev/null | grep -q .; then
+used() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+if [ -z "$(dc ps -q web 2>/dev/null || true)" ] && { used 80 || used 443; }; then
   echo "Port 80 or 443 is already used by another program on this machine, so nothing was started."
   echo "Use the way with your own web server instead: see README.md, 'Behind an existing web server'."
   exit 1

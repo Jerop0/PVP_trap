@@ -8,6 +8,7 @@ Version 0.4, the shooter, 26 December 2026. On the branch `claude/zen-noether-hc
 - The points that can be hit and the drawn soldier were compared in all stances: the largest difference is 15 cm, at one elbow while walking and aiming at the floor.
 - The Unity code compiles against the real Unity 6000.3.8f1 libraries, and GitHub Actions builds the APK.
 - The real client code played against the real server: name, search, match, result, ranking.
+- `deploy/install.sh` ran for real on a clean Docker: installation, HTTPS, two matches of the real client through it, update with backup, the restore from `deploy/README.md`, and the refusal when another website uses the ports. A real certificate for a public name could not be tried there.
 - A program tapped at random through all menus, training and online matches (about 13,000 taps). The one crash it found is fixed.
 - All screens were looked at in a small stand-in renderer. That is not Unity: the pictures of the real game are in the artifact **Game-Screenshots** of every build.
 
@@ -15,5 +16,4 @@ Version 0.4, the shooter, 26 December 2026. On the branch `claude/zen-noether-hc
 - Nobody has played it on a phone yet: touch feel, frame rate in 10v10 and heat are open.
 - Balance was only calculated and tried with test players.
 - The server is not running anywhere. Until it does, the app offers training only.
-- `deploy/install.sh` was checked for mistakes and the server was compiled from exactly the files it uses, but it has not run on a real machine yet.
 - Google sign-in and purchases need values from the Google consoles. Buying runes is off.

@@ -26,6 +26,7 @@ services:
       RUNETRAP_DATABASE: Host=db;Username=runetrap;Password=${DB_PASSWORD};Database=runetrap;Maximum Pool Size=40
       RUNETRAP_ADMIN_USER: ${ADMIN_USER:-}
       RUNETRAP_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      RUNETRAP_SEARCH_SECONDS: ${SEARCH_SECONDS:-12}
       RUNETRAP_GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
       RUNETRAP_GOOGLE_PLAY_PACKAGE: ${GOOGLE_PLAY_PACKAGE:-}
       RUNETRAP_GOOGLE_PLAY_SERVICE_ACCOUNT_FILE: /run/secrets/play.json
@@ -44,6 +45,7 @@ services:
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
+        sleep 300        # a new server needs a moment to make its tables
         while true; do
           f=/backups/runetrap-$$(date -u +%Y%m%d-%H%M).dump
           pg_dump -h db -U runetrap -Fc runetrap > $$f.part && mv $$f.part $$f

@@ -3,7 +3,7 @@
 Online matches, rankings and accounts need this server. Everybody who wants to play together uses the same one.
 
 ## The easy way: one command
-You need a Linux machine with a public address (1 GB of memory is enough to start), Docker with Compose, and open ports 80 and 443.
+You need a Linux machine with a public address, 1 GB of memory (the whole server uses about 150 MB, compiling it 450 MB), Docker with Compose, and open ports 80 and 443.
 
 ```
 git clone https://github.com/Jerop0/PVP_trap.git

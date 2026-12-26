@@ -1,6 +1,7 @@
 # Compiles the game server from source. Used by deploy/install.sh; the folder of the whole project is the build context.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1
 COPY Assets/Scripts/Core/ Assets/Scripts/Core/
 COPY server/Core/ server/Core/
 COPY server/Api/ server/Api/

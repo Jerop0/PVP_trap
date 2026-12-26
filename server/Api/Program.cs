@@ -29,13 +29,18 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.KnownProxies.Clear();
     o.ForwardLimit = 1;
 });
-int limit = builder.Configuration.GetValue("RATE_LIMIT", 120), loginLimit = builder.Configuration.GetValue("LOGIN_LIMIT", 12);
+// Phones on a mobile network often share one address, so an address may do much more than a single player.
+int limit = builder.Configuration.GetValue("RATE_LIMIT", 1500), playerLimit = builder.Configuration.GetValue("PLAYER_LIMIT", 200), loginLimit = builder.Configuration.GetValue("LOGIN_LIMIT", 60), adminLimit = builder.Configuration.GetValue("ADMIN_LIMIT", 8);
 builder.Services.AddRateLimiter(o =>
 {
     static string From(HttpContext c) => c.Connection.RemoteIpAddress?.ToString() ?? "?";
     o.RejectionStatusCode = 429;
-    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(c => RateLimitPartition.GetFixedWindowLimiter(From(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1) }));
-    o.AddPolicy("login", c => RateLimitPartition.GetFixedWindowLimiter(From(c), _ => new FixedWindowRateLimiterOptions { PermitLimit = loginLimit, Window = TimeSpan.FromMinutes(1) }));
+    static RateLimitPartition<string> Minute(string who, int most) => RateLimitPartition.GetFixedWindowLimiter(who, _ => new FixedWindowRateLimiterOptions { PermitLimit = most, Window = TimeSpan.FromMinutes(1) });
+    o.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+        PartitionedRateLimiter.Create<HttpContext, string>(c => Minute(From(c), limit)),
+        PartitionedRateLimiter.Create<HttpContext, string>(c => c.Request.Headers.Authorization.ToString() is { Length: > 7 } key ? Minute(From(c) + key.GetHashCode(), playerLimit) : Minute(From(c), limit)));
+    o.AddPolicy("login", c => Minute(From(c), loginLimit));
+    o.AddPolicy("admin", c => Minute(From(c), adminLimit));
 });
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 256 * 1024);
 

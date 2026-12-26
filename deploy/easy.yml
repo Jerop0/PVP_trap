@@ -54,6 +54,7 @@ services:
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
+        sleep 300        # a new server needs a moment to make its tables
         while true; do
           day=$$(( $$(date -u +%s) / 86400 % 14 ))
           pg_dump -h db -U runetrap -Fc -f /backups/daily-$$day.dump runetrap

@@ -39,6 +39,8 @@ public class Server : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("RUNETRAP_ADMIN_PASSWORD", "a-long-test-password");
         Environment.SetEnvironmentVariable("RUNETRAP_RATE_LIMIT", "100000");
         Environment.SetEnvironmentVariable("RUNETRAP_LOGIN_LIMIT", "100000");
+        Environment.SetEnvironmentVariable("RUNETRAP_PLAYER_LIMIT", "100000");
+        Environment.SetEnvironmentVariable("RUNETRAP_ADMIN_LIMIT", "100000");
         Environment.SetEnvironmentVariable("RUNETRAP_SEARCH_SECONDS", "1.2");
         b.ConfigureTestServices(s => { s.AddSingleton<IGoogleLogin, FakeGoogle>(); s.AddSingleton<IPlayStore>(Play); });
     }
