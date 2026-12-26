@@ -88,8 +88,8 @@ namespace RuneTrap
 
         void Window(Wall w, float x, float y, bool desert, bool city, uint shutter)
         {
-            float half = desert ? 0.42f : 0.55f, h = desert ? 1.0f : 1.25f; Sheet frame = desert ? Get("planks", Look.Rgb(0x8A6F50)) : Paint(city ? 0xD9D4CAu : 0xC4CCD2u), dark = Get("plates", Look.Rgb(Any(4) == 0 ? 0x6F8EA3u : 0x34424Eu));
-            On(dark, w, x - half, x + half, y, y + h, 0, 0.012f, new Skin("plates", 5));
+            float half = desert ? 0.42f : 0.55f, h = desert ? 1.0f : 1.25f; Sheet frame = desert ? Get("planks", Look.Rgb(0x8A6F50)) : Paint(city ? 0xD9D4CAu : 0xC4CCD2u), dark = Get("snow", Look.Rgb(Any(4) == 0 ? 0x4C6A7Eu : 0x232E37u));
+            On(dark, w, x - half, x + half, y, y + h, 0, 0.012f, new Skin("snow", 5));
             On(frame, w, x - half - 0.07f, x - half, y - 0.07f, y + h + 0.07f, 0, 0.06f, wood); On(frame, w, x + half, x + half + 0.07f, y - 0.07f, y + h + 0.07f, 0, 0.06f, wood); On(frame, w, x - half, x + half, y + h, y + h + 0.07f, 0, 0.06f, wood); On(frame, w, x - half - 0.12f, x + half + 0.12f, y - 0.12f, y - 0.03f, 0, 0.14f, wood);
             On(frame, w, x - 0.02f, x + 0.02f, y, y + h, 0, 0.035f, wood); if (!desert) On(frame, w, x - half, x + half, y + h * 0.62f, y + h * 0.62f + 0.04f, 0, 0.035f, wood);
             if (!desert || Any(3) == 0) return;
@@ -113,7 +113,7 @@ namespace RuneTrap
         // A bus or a car out of the same box that stops the bullets: windows and wheels.
         void Vehicle(Box b)
         {
-            bool along = b.Z1 - b.Z0 > b.X1 - b.X0; float len = along ? b.Z1 - b.Z0 : b.X1 - b.X0, top = b.Y1; bool bus = top > 1.8f; Sheet glass = Get("plates", Look.Rgb(0x34424E)), tyre = Get("asphalt", Look.Rgb(0x3A3A3C)), light = Paint(0xF2E6B8), strip = Paint(bus && len > 6 ? 0x26313Au : 0xD5D9DCu);
+            bool along = b.Z1 - b.Z0 > b.X1 - b.X0; float len = along ? b.Z1 - b.Z0 : b.X1 - b.X0, top = b.Y1; bool bus = top > 1.8f; Sheet glass = Get("snow", Look.Rgb(0x232E37)), tyre = Get("asphalt", Look.Rgb(0x3A3A3C)), light = Paint(0xF2E6B8), hub = Get("plates", Look.Rgb(0xC4CACF)), strip = Paint(bus && len > 6 ? 0x26313Au : 0xD5D9DCu);
             Wall[] sides = along ? new[] { new Wall { At = new Vector3(b.X0, 0, b.Z1), Along = Vector3.back, Out = Vector3.left }, new Wall { At = new Vector3(b.X1, 0, b.Z0), Along = Vector3.forward, Out = Vector3.right } } : new[] { new Wall { At = new Vector3(b.X0, 0, b.Z0), Along = Vector3.right, Out = Vector3.back }, new Wall { At = new Vector3(b.X1, 0, b.Z1), Along = Vector3.left, Out = Vector3.forward } };
             // paint over the bare metal: one colour per vehicle, dark below the doors
             Sheet paint = Get("snow", Look.Rgb(new[] { 0xD9A02Bu, 0xE3E5E4u, 0x3F6C9Cu, 0x9A3029u, 0x5E7A54u }[bus && len > 6 ? 0 : 1 + Any(4)])), under = Get("asphalt", Look.Rgb(0x6A6A6C)); const float skin = 0.008f;
@@ -123,7 +123,7 @@ namespace RuneTrap
             foreach (Wall w in sides)
             {
                 float g0 = bus ? 1.25f : top * 0.62f, g1 = bus ? 2.05f : top - 0.08f; for (float x = 0.35f; x + 0.9f < len; x += 1.05f) On(glass, w, x, x + 0.9f, g0, g1, 0, 0.02f, plain); On(strip, w, 0.02f, len - 0.02f, g0 - 0.22f, g0 - 0.10f, 0, 0.018f, plain);
-                foreach (float x in new[] { len * 0.2f, len * 0.8f }) { Vector3 c = w.At + w.Along * x + Vector3.up * 0.36f; Tube(tyre, c - w.Out * 0.1f, c + w.Out * 0.03f, 0.38f, 0.38f, 12); for (int i = 0; i < 12; i++) { float t0 = i * Mathf.PI / 6, t1 = (i + 1) * Mathf.PI / 6; System.Func<float, float, Vector3> p = (t, r) => c + w.Out * 0.032f + (w.Along * Mathf.Cos(t) + Vector3.up * Mathf.Sin(t)) * r; tyre.Quad(p(t0, 0.18f), p(t0, 0.38f), p(t1, 0.38f), p(t1, 0.18f), Vector2.zero, Vector2.up, Vector2.one, Vector2.right, Lit, Lit); strip.Quad(c + w.Out * 0.03f, p(t0, 0.18f), p(t1, 0.18f), c + w.Out * 0.03f, Vector2.zero, Vector2.up, Vector2.one, Vector2.zero, Dark, Lit); } }
+                foreach (float x in new[] { len * 0.2f, len * 0.8f }) { Vector3 c = w.At + w.Along * x + Vector3.up * 0.36f; Tube(tyre, c - w.Out * 0.1f, c + w.Out * 0.03f, 0.38f, 0.38f, 12); for (int i = 0; i < 12; i++) { float t0 = i * Mathf.PI / 6, t1 = (i + 1) * Mathf.PI / 6; System.Func<float, float, Vector3> p = (t, r) => c + w.Out * 0.032f + (w.Along * Mathf.Cos(t) + Vector3.up * Mathf.Sin(t)) * r; tyre.Quad(p(t1, 0.18f), p(t1, 0.38f), p(t0, 0.38f), p(t0, 0.18f), Vector2.zero, Vector2.up, Vector2.one, Vector2.right, Lit, Lit); hub.Quad(p(t1, 0), p(t1, 0.18f), p(t0, 0.18f), p(t0, 0), Vector2.zero, Vector2.up, Vector2.one, Vector2.right, Dark, Lit); } }
             }
             Wall front = along ? new Wall { At = new Vector3(b.X0, 0, b.Z0), Along = Vector3.right, Out = Vector3.back } : new Wall { At = new Vector3(b.X0, 0, b.Z1), Along = Vector3.back, Out = Vector3.left }; float wide = along ? b.X1 - b.X0 : b.Z1 - b.Z0;
             On(glass, front, 0.12f, wide - 0.12f, bus ? 1.15f : top * 0.62f, bus ? 2.2f : top - 0.08f, 0, 0.015f, plain); On(light, front, 0.1f, 0.36f, 0.55f, 0.72f, 0, 0.03f, plain); On(light, front, wide - 0.36f, wide - 0.1f, 0.55f, 0.72f, 0, 0.03f, plain);
