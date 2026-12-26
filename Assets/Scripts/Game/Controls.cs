@@ -17,7 +17,7 @@ namespace RuneTrap
         public bool Aiming;
         public bool Locked;                 // the mouse belongs to the game
         int stickFinger = -1, lookFinger = -1;
-        bool jump, reload, grenade, knife, heal, skill; int slot;
+        bool jump, reload, grenade, knife, heal, skill, tapped; int slot;       // pressed since the last tick, so nothing gets lost between two of them
         Vector2 kick, back;                 // recoil still to come, and how much of it returns
 
         public Controls() { for (int i = 0; i < Keys.Length; i++) Keys[i] = new Button(); }
@@ -49,12 +49,12 @@ namespace RuneTrap
             put(Key.Fire, 168, 176, 62); put(Key.Aim, 74, 292, 40); put(Key.Jump, 52, 186, 38); put(Key.Crouch, 66, 88, 36); put(Key.Prone, 154, 62, 34); put(Key.Reload, 262, 88, 34); put(Key.Grenade, 286, 186, 34); put(Key.Knife, 236, 284, 32); put(Key.Heal, 156, 330, 32); put(Key.Skill, 64, 392, 40); put(Key.Use, 420, 300, 46); this[Key.Swap].At = Vector2.one * -9999; this[Key.Swap].Radius = 1;
             Button f = this[Key.Fire2]; Own p = Places[(int)Key.Fire2], q = Places[13]; f.Radius = 40 * u * k * p.Size; f.At = Inside(new Vector2(left ? s.xMax - 96 * u * k : s.xMin + 96 * u * k, s.yMin + 372 * u * k) + p.Move * u, f.Radius, s);
             StickRadius = 88 * u * k * q.Size;
-            if (!StickOn) StickCentre = StickKnob = Inside(new Vector2(left ? s.xMax - 172 * u : s.xMin + 172 * u, s.yMin + 168 * u) + q.Move * u, StickRadius, s);
+            if (!StickOn) StickCentre = StickKnob = Inside(new Vector2(left ? s.xMax - 172 * u : s.xMin + 172 * u, s.yMin + 168 * u) + q.Move * u, StickRadius, s); if (!StickOn && SprintLock) StickKnob = StickCentre + Vector2.up * (StickRadius * 1.5f);
         }
 
         public void Reset()
         {
-            StickOn = SprintLock = false; stickFinger = lookFinger = -1; jump = reload = grenade = knife = heal = skill = false; slot = 0; kick = back = Vector2.zero;
+            StickOn = SprintLock = false; stickFinger = lookFinger = -1; jump = reload = grenade = knife = heal = skill = tapped = false; slot = 0; kick = back = Vector2.zero;
             foreach (Button b in Keys) { b.Down = false; b.Finger = -1; }
         }
         public void Face(float yaw, float pitch) { Yaw = yaw; Pitch = pitch; Stance = 0; Aiming = false; Reset(); }
@@ -81,8 +81,8 @@ namespace RuneTrap
                 if (t.phase == TouchPhase.Began)
                 {
                     int b = At(t.position);
-                    if (b >= 0) { Press((Key)b, me); Keys[b].Down = true; Keys[b].Finger = t.fingerId; Keys[b].Since = Time.unscaledTime; }
-                    else if (!StickOn && (Settings.LeftHanded ? t.position.x > View.Width * 0.62f : t.position.x < View.Width * 0.38f) && t.position.y < View.Height * 0.62f) { StickOn = true; stickFinger = t.fingerId; StickCentre = StickKnob = t.position; }
+                    if (b >= 0) { Press((Key)b, me); if (b == (int)Key.Fire || b == (int)Key.Fire2) tapped = true; Keys[b].Down = true; Keys[b].Finger = t.fingerId; Keys[b].Since = Time.unscaledTime; }
+                    else if (!StickOn && (Settings.LeftHanded ? t.position.x > View.Width * 0.62f : t.position.x < View.Width * 0.38f) && t.position.y < View.Height * 0.62f) { StickOn = true; SprintLock = false; stickFinger = t.fingerId; StickCentre = StickKnob = t.position; }
                     else if (lookFinger < 0 && t.position.y < View.Height * 0.9f) lookFinger = t.fingerId;
                     continue;
                 }
@@ -119,8 +119,8 @@ namespace RuneTrap
             {
                 case Key.Aim: Aiming = !Aiming; break;
                 case Key.Jump: if (Stance > 0) Stance = 0; else jump = true; break;
-                case Key.Crouch: Stance = Stance == 1 ? 0 : 1; break;
-                case Key.Prone: Stance = Stance == 2 ? 0 : 2; break;
+                case Key.Crouch: Stance = Stance == 1 ? 0 : 1; if (!StickOn) SprintLock = false; break;
+                case Key.Prone: Stance = Stance == 2 ? 0 : 2; if (!StickOn) SprintLock = false; break;
                 case Key.Reload: reload = true; break;
                 case Key.Knife: knife = true; break;
                 case Key.Heal: heal = true; break;
@@ -134,7 +134,7 @@ namespace RuneTrap
             if (Input.GetMouseButtonDown(0) && !Locked) { Locked = true; }
             Vector2 d = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
             if (Cursor.lockState == CursorLockMode.Locked) { Yaw += d.x * 2.2f * Settings.CameraSpeed * zoom; Pitch += d.y * 2.2f * Settings.CameraSpeed * zoom; }
-            this[Key.Fire].Down = Input.GetMouseButton(0); Aiming = Input.GetMouseButton(1) || Aiming && !Input.GetMouseButtonUp(1);
+            this[Key.Fire].Down = Input.GetMouseButton(0); if (Input.GetMouseButtonDown(0)) tapped = true; Aiming = Input.GetMouseButton(1) || Aiming && !Input.GetMouseButtonUp(1);
             this[Key.Use].Down = Input.GetKey(KeyCode.E);
             if (Input.GetKeyDown(KeyCode.Space)) Press(Key.Jump, me);
             if (Input.GetKeyDown(KeyCode.C)) Press(Key.Crouch, me);
@@ -152,16 +152,16 @@ namespace RuneTrap
 
         public Command Get(Soldier me, bool enemyInFront)
         {
-            Vector2 m = StickOn ? (StickKnob - StickCentre) / StickRadius : Desk ? new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical")) : Vector2.zero;
+            Vector2 m = StickOn ? (StickKnob - StickCentre) / StickRadius : SprintLock ? Vector2.up : Desk ? new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical")) : Vector2.zero;
             if (Pad.Move.sqrMagnitude > 0.04f) m = Pad.Move;
             m = Vector2.ClampMagnitude(m, 1);
             float dead = Settings.Dead, len = m.magnitude; m = len <= dead ? Vector2.zero : m / len * ((len - dead) / (1 - dead));
-            bool fire = this[Key.Fire].Down || this[Key.Fire2].Down || Pad.Fire || Settings.AutoFire && enemyInFront && me.Held < 2 && me.Reloading <= 0;
+            bool fire = tapped || this[Key.Fire].Down || this[Key.Fire2].Down || Pad.Fire || Settings.AutoFire && enemyInFront && me.Held < 2 && me.Reloading <= 0;
             if (me.Held == 2 || me.Reloading > 0 && me.Gun.Scope) Aiming = false;
             bool sprint = SprintLock || Desk && Input.GetKey(KeyCode.LeftShift) || Pad.Sprint || !Desk && StickOn && len > 0.98f && m.y > 0.86f;
             if (sprint && m.y > 0.55f && !fire) { if (Stance > 0 && (SprintLock || Pad.Sprint)) Stance = 0; }
             var c = new Command { X = m.x, Z = m.y, Yaw = Yaw * Mathf.Deg2Rad, Pitch = Pitch * Mathf.Deg2Rad, Stance = (byte)Stance, Slot = (byte)slot, Fire = fire, Aim = Aiming, Jump = jump, Sprint = sprint, Reload = reload, Throw = grenade, Melee = knife, Heal = heal, Skill = skill, Use = this[Key.Use].Down || Pad.Use };
-            slot = 0; jump = reload = grenade = knife = heal = skill = false;
+            tapped = false; slot = 0; jump = reload = grenade = knife = heal = skill = false;
             return c;
         }
     }
