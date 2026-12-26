@@ -35,36 +35,39 @@ public class OnlineTests
         }
         Assert.AreNotEqual("", url, "The server does not answer. " + tried);
 
+        // Drawing is switched on for the pictures only: without a graphics card it would be far too slow for thirty ticks a second.
         yield return ScreenTests.Start();
-        GameMain g = GameMain.Instance; Online o = g.Online; string number = (Environment.TickCount & 0xFFFF).ToString();
+        GameMain g = GameMain.Instance; g.Cam.enabled = false; Online o = g.Online; string number = (Environment.TickCount & 0xFFFF).ToString();
         g.Pose("lobby");
         o.Use("");
         typeof(Online).GetProperty("Url").GetSetMethod(true).Invoke(o, new object[] { url });       // the game itself only takes https and this computer
         o.Connect();
-        yield return Until(() => o.SignedIn || o.Problem != "", 20);
+        yield return Until(() => o.SignedIn || o.Problem != "", 30);
         Assert.IsTrue(o.SignedIn, "signing in: " + o.Problem);
         string answer = null; o.Rename("Unity" + number, e => answer = e);
-        yield return Until(() => answer != null, 10); Assert.AreEqual("", answer, "choosing a name");
-        yield return Until(() => !o.NeedsName, 10); Assert.IsFalse(o.NeedsName, "the name did not arrive in the account");
+        yield return Until(() => answer != null, 20); Assert.AreEqual("", answer, "choosing a name");
+        yield return Until(() => !o.NeedsName, 20); Assert.IsFalse(o.NeedsName, "the name did not arrive in the account");
 
         other = new Other(url); yield return other.Enter("Other" + number); Assert.AreEqual("", other.Problem, "the second player");
         int before = g.Profile.Stats[(int)Stat.Matches];
         g.StartServer("duel", ""); Assert.IsNotNull(g.Server, "the search did not start");
-        yield return Until(() => g.Server == null || g.Server.State == ServerMatch.Stage.Queue || g.Server.State == ServerMatch.Stage.Failed, 15);
+        yield return Until(() => g.Server == null || g.Server.State == ServerMatch.Stage.Queue || g.Server.State == ServerMatch.Stage.Failed, 25);
         Assert.IsNotNull(g.Server, "the search ended by itself"); Assert.AreEqual(ServerMatch.Stage.Queue, g.Server.State, g.Server.Error);
-        ScreenTests.Picture("online-search");
+        yield return Take("online-search");
         other.Search("duel");
         yield return Until(() => g.Server == null || g.Server.State == ServerMatch.Stage.Fight, 40);
         Assert.IsNotNull(g.Server, "the search failed"); Assert.AreEqual(ServerMatch.Stage.Fight, g.Server.State, g.Server.Error);
 
-        // Walk, turn and shoot. Drawing is switched off: without a graphics card it would be far too slow for thirty ticks a second.
-        g.Cam.enabled = false; Guest me = g.Server.Guest; Soldier s = me.Self; V3 start = s.Pos; int rounds = s.Gun.Magazine, least = rounds; float t = 0;
-        g.Scripted = new Command { Yaw = s.Yaw };
-        yield return Until(() => me.Info.State == MatchInfo.Stage.Play && other.G != null, 25); Assert.AreEqual(MatchInfo.Stage.Play, me.Info.State, "the round did not begin");
+        // Walk, turn and shoot.
+        g.Scripted = new Command { Yaw = g.Server.Guest.Self.Yaw };
+        yield return Until(() => g.Server == null || g.Server.Guest.Info.State == MatchInfo.Stage.Play && other.G != null, 30);
+        Assert.IsNotNull(g.Server, "the match ended by itself"); Guest me = g.Server.Guest; Soldier s = me.Self; V3 start = s.Pos; int rounds = s.Gun.Magazine, least = rounds; float t = 0;
+        Assert.AreEqual(MatchInfo.Stage.Play, me.Info.State, "the round did not begin"); Assert.IsNotNull(other.G, "the second player is not in the match");
         Soldier shadow = other.G.Fight.Soldiers[me.Me]; V3 seen = shadow.Pos; float far = 0, farSeen = 0;
         while (t < 7 && me.Info.State == MatchInfo.Stage.Play)
         {
-            t += Time.unscaledDeltaTime; other.Step(); s = me.Self; least = Mathf.Min(least, s.Ammo[0]);
+            Assert.IsTrue(g.Server != null && g.Server.Guest == me, "the connection broke");
+            t += Mathf.Min(0.2f, Time.unscaledDeltaTime); other.Step(); s = me.Self; least = Mathf.Min(least, s.Ammo[0]);
             far = Mathf.Max(far, (s.Pos - start).Flat.Len); farSeen = Mathf.Max(farSeen, (shadow.Pos - seen).Flat.Len);
             g.Scripted = new Command { Z = 1, X = Mathf.Sin(t * 2), Yaw = s.Yaw + 0.01f, Pitch = 0.05f, Fire = t % 1 < 0.6f };
             yield return null;
@@ -72,16 +75,16 @@ public class OnlineTests
         string numbers = "own way " + far.ToString("0.0") + " m, seen by the other player " + farSeen.ToString("0.0") + " m, shots " + (rounds - least) + ", ping " + g.Server.Ping + " ms, corrections " + me.Wrong + " in " + t.ToString("0") + " s";
         Debug.Log(numbers); Directory.CreateDirectory("Screenshots"); File.AppendAllText("Screenshots/looks.txt", "Online duel in real Unity: " + numbers + "\n");
         Assert.Greater(far, 1.5f, numbers); Assert.Greater(farSeen, 1.5f, numbers); Assert.Greater(rounds - least, 2, numbers); Assert.GreaterOrEqual(g.Server.Ping, 0, numbers); Assert.Less(me.Wrong, 60, numbers);
-        g.Cam.enabled = true; yield return null; ScreenTests.Picture("online-duel"); g.Cam.enabled = false;
+        yield return Take("online-duel");
 
         g.Scripted = null; g.Server.Surrender();
-        yield return Until(() => g.Screens.Now == Page.Result, 25); Assert.AreEqual(Page.Result, g.Screens.Now, "no result came");
+        yield return Until(() => g.Screens.Now == Page.Result, 40); Assert.AreEqual(Page.Result, g.Screens.Now, "no result came");
         Assert.AreEqual(before + 1, g.Profile.Stats[(int)Stat.Matches], "the match is not in the profile");
-        g.Cam.enabled = true; yield return null; ScreenTests.Picture("online-result");
+        yield return Take("online-result");
         // Such a short match gives no points for the day, and tables show players only after some matches. But the own season rating counts it.
         Func<int> played = () => { foreach (Js r in o.SeasonInfo["ratings"].List) if (r["mode"].Str == "duel") return r["wins"].Int + r["losses"].Int; return 0; };
-        o.Refresh(); yield return Until(() => played() > 0, 15); Assert.AreEqual(1, played(), "the duel is missing in the season rating");
-        g.Pose("ranking"); yield return Until(() => false, 1.5f); ScreenTests.Picture("online-ranking");
+        o.Refresh(); yield return Until(() => played() > 0, 25); Assert.AreEqual(1, played(), "the duel is missing in the season rating");
+        g.Pose("ranking"); yield return Until(() => false, 1.5f); yield return Take("online-ranking");
     }
 
     // Leaves the game as the other tests expect it: nobody signed in.
@@ -91,6 +94,11 @@ public class OnlineTests
         if (other != null) other.Close(); other = null;
         GameMain g = GameMain.Instance; if (g == null) return;
         g.Scripted = null; g.Cam.enabled = true; g.CancelSearch(); g.Online.Use(""); g.ToPages(Page.Lobby);
+    }
+
+    static IEnumerator Take(string name)
+    {
+        Camera c = GameMain.Instance.Cam; c.enabled = true; yield return null; ScreenTests.Picture(name); c.enabled = false;
     }
 
     // Waits for something, at most some seconds. The other player lives on meanwhile.

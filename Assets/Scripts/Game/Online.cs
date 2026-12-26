@@ -301,7 +301,7 @@ namespace RuneTrap
         public bool NewFight, Fresh;            // Fresh: the search or the room changed, draw it again
         public float Offline, Waited;           // seconds without connection during a fight, seconds of searching
         readonly Online online; readonly string argument; readonly PlayerInfo mine;
-        WsLink link; bool sentInfo, closed; float ping, quiet;
+        WsLink link; bool sentInfo, closed; float ping, quiet, pause;
 
         public ServerMatch(Online online, string mode, string argument, PlayerInfo mine)
         {
@@ -316,27 +316,29 @@ namespace RuneTrap
             Waited += dt;
             if (link.Open && !sentInfo) { sentInfo = true; link.Send(Msg.Info, mine.Write()); }
             if (link.Open && (ping -= dt) <= 0) { ping = 2; link.Send(Msg.Ping, BitConverter.GetBytes(Environment.TickCount)); }
-            byte[] m;
+            // A long frame, such as loading a map, is no silence as long as messages were waiting.
+            byte[] m; quiet += dt;
             while (link.Read(out m))
             {
                 quiet = 0;
                 try { Take(m); }
                 catch (Exception e) { Debug.LogWarning("Bad message from the server: " + e.Message); }
             }
-            quiet += dt;
-            if (State == Stage.Fight && Guest.Info.State != MatchInfo.Stage.Over && (link.Closed || quiet > 4)) Again(dt);
-            else if (State == Stage.Fight) Offline = 0;
+            bool over = State == Stage.Fight && Guest.Info.State == MatchInfo.Stage.Over;
+            if (State == Stage.Fight && !over) { if (link.Closed || quiet > 4 || Offline > 0) Again(dt); }
+            else if (over) { Offline = 0; if (link.Closed || quiet > 12) { State = Stage.Failed; Error = "The connection was lost at the end. The ranking has counted the match."; } }
             else if (link.Closed && State != Stage.Done && State != Stage.Failed) { State = Stage.Failed; if (Error == "") Error = "The connection was lost. Try again."; }
         }
 
-        // The server keeps the place for 20 seconds.
+        // The server keeps the place for 20 seconds. Offline counts on until the first message of the fight comes in again.
         void Again(float dt)
         {
-            Offline += dt;
+            Offline += dt; pause -= dt;
             if (Offline > 24) { State = Stage.Failed; Error = "The connection was lost for too long."; return; }
-            if (!link.Closed && quiet < 4) return;
+            // One try at a time: five seconds for a new connection, and a short breath after one that failed.
+            if (pause > 0 || !link.Closed && quiet < (link.Open ? 4 : 5)) return;
             link.Close();
-            link = online.Play(Mode, argument); sentInfo = false; quiet = 0;
+            link = online.Play(Mode, argument); sentInfo = false; quiet = 0; pause = 0.5f;
         }
 
         void Take(byte[] m)
@@ -349,7 +351,7 @@ namespace RuneTrap
                 case Msg.Lobby: State = Stage.Room; Lobby = Json(m); Fresh = true; break;
                 case Msg.Notice: Error = Json(m)["text"].Str; State = Stage.Failed; break;
                 case Msg.Result: Result = Json(m); State = Stage.Done; break;
-                case Msg.Start: Guest = new Guest(r); State = Stage.Fight; Offline = 0; NewFight = true; break;
+                case Msg.Start: Guest = new Guest(r); State = Stage.Fight; Offline = pause = 0; NewFight = true; break;
                 case Msg.Roster: if (Guest != null) Guest.People(r); break;
                 case Msg.Snapshot: if (Guest != null) { Offline = 0; Guest.Snapshot(r); } break;
             }
