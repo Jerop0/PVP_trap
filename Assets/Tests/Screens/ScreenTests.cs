@@ -60,7 +60,7 @@ public class ScreenTests
         Assert.Greater(worst, 0, "nothing was measured");
     }
 
-    static IEnumerator Start()
+    public static IEnumerator Start()
     {
         LogAssert.ignoreFailingMessages = true;
         View.Fixed = Size;
@@ -78,7 +78,7 @@ public class ScreenTests
     }
     static RenderTexture target;
 
-    static void Picture(string name)
+    public static void Picture(string name)
     {
         if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) { Assert.Ignore("No graphics device on this machine: the screen was opened, but no picture was taken."); return; }
         Canvas.ForceUpdateCanvases();
@@ -147,6 +147,7 @@ public class PrepareProject : IPrebuildSetup
     public void Setup()
     {
 #if UNITY_EDITOR
+        UnityEditor.PlayerSettings.insecureHttpOption = UnityEditor.InsecureHttpOption.AlwaysAllowed;       // only here: the server of OnlineTests has no certificate
         foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
         {
             Type t = a.GetType("ProjectSetup");

@@ -130,7 +130,7 @@ public class Seasons(Db db, IConfiguration config, ILogger<Seasons> log)
         {
             Period p = Enum.Parse<Period>(period, true);
             ends = Ranks.End(p, now); args = [Key(p), DateOnly.FromDateTime(Ranks.Start(p, now)), mode];
-            board = $"with board as (select row_number() over (order by s.points desc, s.reached_at) place, s.account_id, c.name, c.man, s.points, s.kills, s.deaths, s.wins, s.matches, s.headshots from period_scores s {visible} where s.period = $1 and s.starts_on = $2 and s.mode = $3)";
+            board = $"with board as (select row_number() over (order by s.points desc, s.reached_at) place, s.account_id, c.name, c.man, s.points, s.kills, s.deaths, s.wins, s.matches, s.headshots from period_scores s {visible} where s.period = $1 and s.starts_on = $2 and s.mode = $3 and s.points > 0)";
         }
         static object Row(Npgsql.NpgsqlDataReader r) => new { place = r.GetInt64(0), name = r.GetString(1), man = r.GetInt16(2), points = r.GetInt32(3), kills = r.GetInt32(4), deaths = r.GetInt32(5), wins = r.GetInt32(6), matches = r.GetInt32(7), headshots = r.GetInt32(8) };
         const string columns = "select place, name, man, points, kills, deaths, wins, matches, headshots from board";

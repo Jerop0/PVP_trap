@@ -19,3 +19,5 @@ server/Api/publish/
 deploy/.env
 deploy/secrets/
 deploy/backups/
+test-server.txt
+Screenshots/

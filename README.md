@@ -58,7 +58,7 @@ Raise `NetConfig.Version` in `Net.cs` when you change rules, so old and new apps
 - `Assets/Scripts/Game`: what you see and touch. Sounds and effects are made by code.
 - `Assets/Resources`: soldiers, weapons, surfaces, icons, pictures. `tools/assets` holds the scripts that made them, `CREDITS.md` the sources.
 - `server/Api`: the online server (ASP.NET Core, PostgreSQL), with a dashboard at `/admin`.
-- `.github/workflows/build.yml`: builds the app, then opens every screen in the real game and takes screenshots.
+- `.github/workflows/build.yml`: builds the app, then opens every screen in the real game, takes and checks pictures, and plays an online duel against the real server.
 - `.github/workflows/backend.yml`: tests the rules and the server, checks the migrations, builds the server image.
 
 ## Option A: Unity on your computer

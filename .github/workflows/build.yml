@@ -108,6 +108,12 @@ jobs:
     permissions: { contents: read, checks: write }      # the test runner stores its results as a check
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env: { POSTGRES_PASSWORD: ci-only, POSTGRES_DB: runetrap }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - name: Clean the Unity email
         env:
@@ -124,6 +130,20 @@ jobs:
           path: Library
           key: Library-Tests-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: Library-Tests-
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: 10.0.x }
+      # Unity runs in a container. From there this machine has the address 172.17.0.1.
+      - name: Start the game server for the online test
+        env:
+          RUNETRAP_DATABASE: Host=localhost;Username=postgres;Password=ci-only;Database=runetrap
+          RUNETRAP_SEARCH_SECONDS: 4
+          ASPNETCORE_URLS: http://0.0.0.0:5080
+        run: |
+          dotnet publish server/Api -c Release -o "$RUNNER_TEMP/server"
+          cd "$RUNNER_TEMP/server"
+          nohup dotnet RuneTrap.Api.dll > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 60); do curl -fsS http://localhost:5080/health && break; sleep 1; done
+          printf 'http://localhost:5080\nhttp://172.17.0.1:5080\n' > "$GITHUB_WORKSPACE/test-server.txt"
       - name: PlayMode tests and screenshots
         uses: game-ci/unity-test-runner@v4
         timeout-minutes: 40       # less than the job, so a run that hangs still shows its log
@@ -139,6 +159,8 @@ jobs:
         run: |
           .github/scripts/unity_errors.sh
           python3 .github/scripts/report_nunit.py playmode Screenshots
+          echo "::notice title=Game server::$(grep -c '"LogLevel":"Error"' "$RUNNER_TEMP/server.log" || true) errors in its log"
+          cp "$RUNNER_TEMP/server.log" logs/ || true
       - uses: actions/upload-artifact@v6
         if: always()
         with:
