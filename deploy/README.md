@@ -5,6 +5,8 @@ Online matches, rankings and accounts need this server. Everybody who wants to p
 ## The easy way: one command
 You need a Linux machine with a public address, 1 GB of memory (the whole server uses about 150 MB, compiling it 450 MB), Docker with Compose, and open ports 80 and 443.
 
+The smallest machine is enough to start: 80 test players in four 10v10 matches needed 36% of one processor core. A player needs about 40 MB of data per hour.
+
 ```
 git clone https://github.com/Jerop0/PVP_trap.git
 cd PVP_trap/deploy
