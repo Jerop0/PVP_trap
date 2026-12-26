@@ -180,6 +180,8 @@ public static class ProjectSetup
         PlayerSettings.allowedAutorotateToLandscapeLeft = PlayerSettings.allowedAutorotateToLandscapeRight = true;
         PlayerSettings.allowedAutorotateToPortrait = PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
         PlayerSettings.stripEngineCode = false;
+        PlayerSettings.gcIncremental = true;                        // cleans up in small steps, so the picture does not stop for it
+        PlayerSettings.SetMobileMTRendering(NamedBuildTarget.Android, true);
         PlayerSettings.Android.forceInternetPermission = true;      // the game server
         EditorUserBuildSettings.buildAppBundle = bundle;
 

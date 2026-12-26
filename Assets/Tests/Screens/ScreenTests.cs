@@ -1,10 +1,12 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using NUnit.Framework;
 using RuneTrap;
 using RuneTrap.Core;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.TestTools;
@@ -89,12 +91,53 @@ public class ScreenTests
         RenderTexture.active = null;
         Directory.CreateDirectory(Folder);
         File.WriteAllBytes(Path.Combine(Folder, name + ".png"), t.EncodeToPNG());
-        // A picture of one flat colour means that nothing was drawn.
-        Color32[] px = t.GetPixels32();
-        int different = 0;
-        for (int i = 0; i < px.Length; i += 997) if (Mathf.Abs(px[i].r - px[0].r) + Mathf.Abs(px[i].g - px[0].g) + Mathf.Abs(px[i].b - px[0].b) > 24) different++;
+        Judge(name, t.GetPixels32());
         UnityEngine.Object.Destroy(t);
-        Assert.Greater(different, 40, name + " is empty");
+    }
+
+    // Finds the usual accidents: nothing drawn, broken shaders (pink), no light, too much light. The numbers go into the report.
+    static void Judge(string name, Color32[] px)
+    {
+        int n = 0, different = 0, pink = 0, black = 0, white = 0; var sum = new Vector3[3]; var count = new int[3];
+        for (int i = 0; i < px.Length; i += 7)
+        {
+            Color32 c = px[i]; n++; int part = Mathf.Min(2, i / Size.x * 3 / Size.y);
+            sum[part] += new Vector3(c.r, c.g, c.b); count[part]++;
+            if (Mathf.Abs(c.r - px[0].r) + Mathf.Abs(c.g - px[0].g) + Mathf.Abs(c.b - px[0].b) > 24) different++;
+            if (c.r > 210 && c.b > 210 && c.g < 60) pink++;
+            if (c.r + c.g + c.b < 10) black++;
+            if (c.r > 250 && c.g > 250 && c.b > 250) white++;
+        }
+        Func<int, string> tone = p => { Vector3 v = sum[p] / Mathf.Max(1, count[p]); return (int)v.x + " " + (int)v.y + " " + (int)v.z; };
+        File.AppendAllText(Path.Combine(Folder, "looks.txt"), name + ": top " + tone(2) + ", middle " + tone(1) + ", bottom " + tone(0) + ", black " + 100 * black / n + "%, white " + 100 * white / n + "%, pink " + pink + "\n");
+        Assert.Greater(different, n / 20, name + " is empty");
+        Assert.Less(pink, n / 500, name + " has pink places: a shader does not work");
+        Assert.Less(black, n * 6 / 10, name + " is nearly black");
+        Assert.Less(white, n * 5 / 10, name + " is nearly white");
+    }
+
+    // The biggest mode. Measures what one frame costs; the time to draw says nothing on a machine without a graphics card.
+    [UnityTest]
+    public IEnumerator Ten_against_ten_is_light()
+    {
+        yield return Start();
+        GameMain.Instance.Pose("fight:war:2:run");
+        for (int i = 0; i < 30; i++) yield return null;
+        using (ProfilerRecorder garbage = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame", 60), code = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "BehaviourUpdate", 60),
+            calls = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count", 60), passes = ProfilerRecorder.StartNew(ProfilerCategory.Render, "SetPass Calls Count", 60), corners = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count", 60))
+        {
+            for (int i = 0; i < 60; i++) yield return null;
+            string text = "10v10, per frame: " + Middle(garbage) / 1024 + " KB garbage, " + (Middle(code) / 1000000.0).ToString("0.0") + " ms game code, " + Middle(calls) + " draw calls, " + Middle(passes) + " material changes, " + Middle(corners) / 1000 + " thousand triangles";
+            Debug.Log(text); Directory.CreateDirectory(Folder); File.AppendAllText(Path.Combine(Folder, "looks.txt"), text + "\n");
+            Assert.Less(Middle(garbage), 64 * 1024, text);
+            Assert.Less(Middle(corners), 900000, text);
+        }
+    }
+    static long Middle(ProfilerRecorder r)
+    {
+        if (!r.Valid || r.Count == 0) return 0;
+        var all = new List<long>(); for (int i = 0; i < r.Count; i++) all.Add(r.GetSample(i).Value);
+        all.Sort(); return all[all.Count / 2];
     }
 }
 

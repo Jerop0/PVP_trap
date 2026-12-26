@@ -31,5 +31,10 @@ for f in files:
         if c.get("result") == "Skipped":
             print(f"::notice title=No pictures::{esc(c.findtext('reason/message'))}")
             break
-names = sorted(os.listdir(pictures)) if os.path.isdir(pictures) else []
+names = sorted(n for n in os.listdir(pictures) if n.endswith('.png')) if os.path.isdir(pictures) else []
 print(f"::notice title=Screenshots::{len(names)} pictures: {', '.join(names)}")
+looks = os.path.join(pictures, "looks.txt")
+if os.path.isfile(looks):
+    lines = open(looks).read().splitlines()
+    for i in range(0, len(lines), 12):
+        print(f"::notice title=Colours of the pictures and cost of a frame::{esc(chr(10).join(lines[i:i + 12]))}")

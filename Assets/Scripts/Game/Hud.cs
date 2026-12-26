@@ -24,7 +24,7 @@ namespace RuneTrap
         readonly Text damage; float hitTime = 9, damageSum, damageTime = 9; Color hitColor; bool killed;
         int crossKind = -1;
         // thumb buttons
-        class Knob { public RectTransform At; public Image Back, Ring, Icon, Fill; public Text Small; public Controls.Key Key; }
+        class Knob { public RectTransform At; public Image Back, Ring, Icon, Fill; public Text Small; public Controls.Key Key; public Vector2 Placed; public float Size; }
         readonly Knob[] knobs = new Knob[13];
         readonly Image stick, stickKnob, stickArrow; readonly CanvasGroup thumbs; readonly RectTransform thumbArea;
         // own state
@@ -286,11 +286,12 @@ namespace RuneTrap
                     case Controls.Key.Use: show &= view.CanUse; break;
                 }
                 q.Shown = show; On(b.At, show); if (!show) continue;
-                float size = q.Radius * 2 * k; PlaceAt(b.At, On(q.At), size * (q.Down ? 0.94f : 1));
                 bool lit = q.Down || b.Key == Controls.Key.Aim && keys.Aiming || b.Key == Controls.Key.Crouch && keys.Stance == 1 || b.Key == Controls.Key.Prone && keys.Stance == 2;
                 bool fire = b.Key == Controls.Key.Fire;
+                // Only laid out again when something moved: every change makes the whole interface be built again.
+                float size = q.Radius * 2 * k * (q.Down ? 0.94f : 1); Vector2 at = On(q.At);
+                if (at != b.Placed || size != b.Size) { b.Placed = at; b.Size = size; PlaceAt(b.At, at, size); float pad = size * (fire ? 0.2f : 0.23f); Ui.Fill(b.Icon, pad, pad, pad, pad); }
                 b.Back.color = lit ? new Color(1, 0.55f, 0.12f, 0.85f) : fire ? new Color(0.68f, 0.12f, 0.07f, 0.84f) : new Color(0.03f, 0.045f, 0.06f, 0.80f); b.Ring.color = lit ? new Color(1, 0.8f, 0.5f, 1) : new Color(1, 1, 1, fire ? 0.8f : 0.5f);
-                float pad = size * (fire ? 0.2f : 0.23f); Ui.Fill(b.Icon, pad, pad, pad, pad);
                 if (b.Key == Controls.Key.Skill) { SkillDef s = Men.Of(me.Man.Id); bool ready = me.SkillWait <= 0; b.Fill.fillAmount = Mathf.Clamp01(me.SkillWait / Mathf.Max(1, s.Wait)); b.Small.text = ready ? "" : Mathf.CeilToInt(me.SkillWait).ToString(); b.Icon.color = ready ? Ui.Gold : new Color(1, 1, 1, 0.5f); b.Ring.color = ready ? Ui.Gold : new Color(1, 1, 1, 0.35f); }
             }
         }
@@ -335,11 +336,10 @@ namespace RuneTrap
             MapDef d = view.Fight.Map; var at = new Vector2(me.Pos.X, me.Pos.Z) * radarScale; Vector2 size = new Vector2(d.HalfX * 2, d.HalfZ * 2) * radarScale;
             RectTransform p = radarPicture.rectTransform; p.anchorMin = p.anchorMax = p.pivot = new Vector2(0.5f, 0.5f); p.sizeDelta = size; p.anchoredPosition = -at;
             int n = 0;
-            Action<V3, Color, float> dot_ = (pos, c, s) => { if (n >= dots.Count) return; Image i = dots[n++]; On(i, true); Vector2 o = new Vector2(pos.X, pos.Z) * radarScale - at; o = Vector2.ClampMagnitude(o, 76); i.rectTransform.anchoredPosition = o; i.rectTransform.sizeDelta = new Vector2(s, s); i.color = c; };
             if (view.Info != null)
             {
-                foreach (Post q in view.Info.Posts) dot_(q.Pos, MapView.Side(q.Owner, view.Team), 15);
-                if (view.Info.Mode.Rule == Rule.Bomb) { foreach (V3 q in d.Sites) dot_(q, Ui.Gold, 13); if (view.Info.Planted) dot_(view.Info.BombPos, Mathf.Repeat(Time.time, 0.5f) < 0.25f ? Color.white : Ui.Bad, 15); }
+                foreach (Post q in view.Info.Posts) Dot(ref n, at, q.Pos, MapView.Side(q.Owner, view.Team), 15);
+                if (view.Info.Mode.Rule == Rule.Bomb) { foreach (V3 q in d.Sites) Dot(ref n, at, q, Ui.Gold, 13); if (view.Info.Planted) Dot(ref n, at, view.Info.BombPos, Mathf.Repeat(Time.time, 0.5f) < 0.25f ? Color.white : Ui.Bad, 15); }
             }
             foreach (Soldier s in view.Fight.Soldiers)
             {
@@ -347,9 +347,15 @@ namespace RuneTrap
                 bool foe = view.Fight.Foes(me, s);
                 // Enemies appear while they shoot or while a scan shows them.
                 if (foe && s.Marked <= 0 && view.Fight.Time - s.LastShot > 1.2f) continue;
-                dot_(s.Pos, MapView.Side(foe ? 1 - view.Team : view.Team, view.Team), 9);
+                Dot(ref n, at, s.Pos, MapView.Side(foe ? 1 - view.Team : view.Team, view.Team), 9);
             }
             for (int i = n; i < dots.Count; i++) On(dots[i], false);
+        }
+
+        void Dot(ref int n, Vector2 middle, V3 pos, Color c, float size)
+        {
+            if (n >= dots.Count) return; Image i = dots[n++]; On(i, true); Vector2 o = Vector2.ClampMagnitude(new Vector2(pos.X, pos.Z) * radarScale - middle, 76);
+            i.rectTransform.anchoredPosition = o; i.rectTransform.sizeDelta = new Vector2(size, size); i.color = c;
         }
 
         bool Spot(CameraRig rig, Vector3 world, out Vector2 at) { Vector3 p = rig.Cam.WorldToScreenPoint(world); at = On(new Vector2(p.x, p.y)); return p.z > 0.2f; }
