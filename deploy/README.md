@@ -11,6 +11,8 @@ cd PVP_trap/deploy
 ./install.sh
 ```
 
+As long as the shooter is not merged into `main`, clone its branch: `git clone -b claude/zen-noether-hcqlp5 https://github.com/Jerop0/PVP_trap.git`.
+
 The script makes the passwords, compiles the server, starts it with a database and a certificate, checks it and prints
 - the address for the game, for example `https://203-0-113-7.sslip.io`. Type it in the game under **Settings > Account > Server**.
 - the address and password of the dashboard.
