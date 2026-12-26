@@ -1,0 +1,69 @@
+# Everything the game server needs on one machine: database, server, HTTPS and a backup every day. Started by install.sh.
+name: runetrap
+x-log: &log
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: runetrap
+      POSTGRES_DB: runetrap
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?run install.sh}
+    volumes: ["data:/var/lib/postgresql/data"]
+    networks: [inside]            # no port is published: only the server can reach it
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U runetrap"], interval: 5s, timeout: 3s, retries: 20 }
+    logging: *log
+
+  api:
+    build: { context: .., dockerfile: server/Dockerfile }
+    image: runetrap-api:local
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      RUNETRAP_DATABASE: Host=db;Username=runetrap;Password=${DB_PASSWORD};Database=runetrap;Maximum Pool Size=40
+      RUNETRAP_ADMIN_USER: ${ADMIN_USER:-}
+      RUNETRAP_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      RUNETRAP_SEARCH_SECONDS: ${SEARCH_SECONDS:-12}
+      RUNETRAP_GOOGLE_WEB_CLIENT_ID: ${GOOGLE_WEB_CLIENT_ID:-}
+      RUNETRAP_GOOGLE_PLAY_PACKAGE: ${GOOGLE_PLAY_PACKAGE:-}
+      RUNETRAP_GOOGLE_PLAY_SERVICE_ACCOUNT_FILE: /run/secrets/play.json
+    volumes: ["./secrets:/run/secrets:ro"]
+    networks: [inside, outside]
+    logging: *log
+
+  web:                            # gets and renews the certificate by itself, also passes WebSockets on
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [api]
+    command: ["caddy", "reverse-proxy", "--from", "${DOMAIN:?run install.sh}", "--to", "api:8080"]
+    ports: ["80:80", "443:443"]
+    volumes: ["certificates:/data"]
+    networks: [outside]
+    logging: *log
+
+  backup:                         # one file per day; after fourteen days the names start again, so the space stays small
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment: { PGPASSWORD: "${DB_PASSWORD}" }
+    volumes: ["./backups:/backups"]
+    networks: [inside]
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        while true; do
+          day=$$(( $$(date -u +%s) / 86400 % 14 ))
+          pg_dump -h db -U runetrap -Fc -f /backups/daily-$$day.dump runetrap
+          sleep 86400
+        done
+    logging: *log
+
+networks:
+  inside: { internal: true }
+  outside: {}
+volumes:
+  data: {}
+  certificates: {}

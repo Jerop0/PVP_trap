@@ -36,6 +36,7 @@ namespace RuneTrap
         static Vector3 P(V3 v) { return new Vector3(v.X, v.Y, v.Z); }
         static float Deg(float r) { return r * Mathf.Rad2Deg; }
 
+        void NewPeople() { if (Guest != null && Guest.NewRoster) { Guest.NewRoster = false; People(); } }
         // New players, also those who come later.
         void People()
         {
@@ -67,7 +68,7 @@ namespace RuneTrap
 
         public void After()
         {
-            if (Guest != null && Guest.NewRoster) { Guest.NewRoster = false; People(); }
+            NewPeople();
             for (int i = 0; i < all.Count && i < Fight.Soldiers.Count; i++)
             {
                 Soldier s = Fight.Soldiers[i]; Shown v = all[i];
@@ -222,6 +223,7 @@ namespace RuneTrap
         // part: how far between the last tick and the next one, 0..1
         public void Draw(float part, float dt)
         {
+            NewPeople();         // somebody may have joined since the last tick
             Soldier me = Self; Shown own = all[Me]; Vector3 eye = rig.Eye;
             Vector3 pos = Vector3.Lerp(own.A, own.B, part); float low = Mathf.Lerp(own.LowA, own.LowB, part);
             if (me.Alive) rig.Follow(Fight, pos, low, keys.Yaw, keys.Pitch, me.Gun, me.Aiming, dt); else rig.Fallen(own.View.Doll != null ? own.View.Middle : pos, dt, Fight.World);

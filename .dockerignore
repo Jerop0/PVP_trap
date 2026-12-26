@@ -1,0 +1,10 @@
+**/bin
+**/obj
+.git
+Library
+Assets/Resources
+Assets/Plugins
+deploy/.env
+deploy/backups
+deploy/secrets
+server/Api/publish
