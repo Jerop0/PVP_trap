@@ -169,6 +169,31 @@ public class ScreenTests
             text += ", " + Middle(calls) + " draw calls, " + Middle(passes) + " material changes, " + Middle(corners) / 1000 + " thousand triangles"; Tell(text); Assert.Less(Middle(corners), 900000, text);
         }
     }
+
+    // Memory that is thrown away makes a phone stop for a moment now and then. This says which part of the game makes it.
+    [UnityTest]
+    public IEnumerator Where_garbage_comes_from()
+    {
+        yield return Start("garbage");
+        GameMain g = GameMain.Instance; string text = "Garbage per frame in KB:"; long now = 0; const BindingFlags all = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        Func<string, object> field = n => typeof(GameMain).GetField(n, all).GetValue(g);
+        g.Pose("lobby"); yield return Live(0.5f); g.Cam.enabled = false; yield return Garbage(null, x => now = x); text += " lobby " + Kb(now);
+        g.Pose("fight:war:2:run"); yield return Live(1); g.Cam.enabled = false; yield return Garbage(null, x => now = x); text += ", 10v10 " + Kb(now);
+        g.enabled = false; yield return Garbage(null, x => now = x); text += ", game stopped " + Kb(now);
+        g.Interface.Canvas.enabled = false; yield return Garbage(null, x => now = x); text += ", and without interface " + Kb(now); g.Interface.Canvas.enabled = true;
+        var view = (FightView)field("view"); var hud = (Hud)field("hud"); var rig = (CameraRig)field("rig"); object fx = field("fx");
+        var tick = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), g, typeof(GameMain).GetMethod("SceneTick", all)); var draw = (Action<float>)Delegate.CreateDelegate(typeof(Action<float>), fx, fx.GetType().GetMethod("Draw", all));
+        var parts = new Dictionary<string, Action> { { "rules", () => tick() }, { "soldiers", () => view.Draw(0.5f, 0.016f) }, { "after a tick", () => view.After() }, { "hud", () => hud.Draw(0.016f, rig, false, 30, 0) }, { "effects", () => draw(0.016f) }, { "interface size", () => g.Interface.Fit() }, { "menus", () => g.Screens.Tick() }, { "camera", () => rig.Look(new Vector3(0, 2, 0), Vector3.zero, 60) } };
+        foreach (KeyValuePair<string, Action> part in parts) { yield return Garbage(part.Value, x => now = x); text += ", " + part.Key + " " + Kb(now); }
+        g.enabled = true; Tell(text);
+    }
+    static string Kb(long bytes) { return (bytes / 1024f).ToString("0.0"); }
+    static IEnumerator Garbage(Action call, Action<long> result)
+    {
+        for (int i = 0; i < 3; i++) { if (call != null) call(); yield return null; }
+        using (ProfilerRecorder r = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame", 15)) { for (int i = 0; i < 16; i++) { if (call != null) call(); yield return null; } result(Middle(r)); }
+    }
+
     static long Middle(ProfilerRecorder r)
     {
         if (!r.Valid || r.Count == 0) return 0;
