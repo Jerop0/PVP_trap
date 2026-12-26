@@ -198,7 +198,7 @@ namespace RuneTrap
             List<BoardRow> rows = BoardRow.Of(guest.Fight, guest.Info, guest.Roster, guest.Me); int own = view.Team;
             StopNet(); EndFight(); state = State.Result;
             map.Build(Maps.Get(3)); rig.Look(Stage + new Vector3(-6, 3, -6), Stage + Vector3.up, 50);
-            Online.Refresh();
+            Online.Refresh(); if (left) Online.RefreshSoon(4);         // the server books a match that was left a moment later
             Screens.ShowResult(mode, r, t, gain, rows, own);
         }
 

@@ -252,7 +252,7 @@ namespace RuneTrap
             Quaternion head = Quaternion.Euler(Mathf.Lerp(4, 0, use) - pitch * 0.92f, s.Aiming > 0.5f && !pistol && !blade ? 6 * use : 0, s.Aiming > 0.5f && !pistol && !blade ? -9 * use : 0);
             joint[4] = joint[3] + turn[3] * (man.Rest[4] - man.Rest[3]); turn[4] = Quaternion.Slerp(chest, head, 0.55f);
             joint[5] = joint[4] + turn[4] * (man.Rest[5] - man.Rest[4]); turn[5] = head;
-            foreach (int c in new[] { 6, 10 }) { joint[c] = joint[3] + turn[3] * (man.Rest[c] - man.Rest[3]); turn[c] = chest * Quaternion.Euler(0, c == 6 ? 8 * use : -6 * use, c == 6 ? -5 * use : 6 * use); joint[c + 1] = joint[c] + turn[c] * (man.Rest[c + 1] - man.Rest[c]); }
+            for (int c = 6; c <= 10; c += 4) { joint[c] = joint[3] + turn[3] * (man.Rest[c] - man.Rest[3]); turn[c] = chest * Quaternion.Euler(0, c == 6 ? 8 * use : -6 * use, c == 6 ? -5 * use : 6 * use); joint[c + 1] = joint[c] + turn[c] * (man.Rest[c + 1] - man.Rest[c]); }
 
             // where the gun is
             Quaternion aim = Quaternion.Euler(-pitch, 0, 0);

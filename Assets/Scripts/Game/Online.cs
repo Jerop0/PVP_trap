@@ -211,6 +211,7 @@ namespace RuneTrap
 
         void Update()
         {
+            if (again > 0 && UnityEngine.Time.unscaledTime > again) Refresh();
             if (!saveWaiting || saving || !SignedIn || Account["player"].Empty || UnityEngine.Time.unscaledTime < nextSave) return;
             saveWaiting = false;
             saving = true;
@@ -226,9 +227,11 @@ namespace RuneTrap
         }
 
         // Loads season, shop and waiting rewards.
+        float again;
+        public void RefreshSoon(float seconds) { again = UnityEngine.Time.unscaledTime + seconds; }
         public void Refresh()
         {
-            if (token == "") return;
+            again = 0; if (token == "") return;
             Get("/v1/me", me => { Account = me; Changed(); });
             Get("/v1/season", s => { SeasonInfo = s; Changed(); });
             Get("/v1/shop", s =>

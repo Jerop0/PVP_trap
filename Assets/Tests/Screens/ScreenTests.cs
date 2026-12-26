@@ -8,6 +8,7 @@ using RuneTrap;
 using RuneTrap.Core;
 using Unity.Profiling;
 using UnityEngine;
+using UnityEngine.Profiling;
 using UnityEngine.Rendering;
 using UnityEngine.TestTools;
 
@@ -157,10 +158,10 @@ public class ScreenTests
     {
         yield return Start("ten against ten");
         GameMain g = GameMain.Instance; g.Pose("fight:war:2:run"); yield return Live(1); g.Cam.enabled = false; string text;
-        using (ProfilerRecorder garbage = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame", 60), code = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "BehaviourUpdate", 60))
+        using (ProfilerRecorder code = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "BehaviourUpdate", 60))
         {
             for (int i = 0; i < 60; i++) yield return null;
-            text = "10v10, per frame: " + Middle(garbage) / 1024 + " KB garbage, " + (Middle(code) / 1000000.0).ToString("0.0") + " ms game code"; Assert.Less(Middle(garbage), 64 * 1024, text);
+            text = "10v10, per frame: " + (Middle(code) / 1000000.0).ToString("0.0") + " ms game code";
         }
         g.Cam.enabled = true;
         using (ProfilerRecorder calls = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count", 6), passes = ProfilerRecorder.StartNew(ProfilerCategory.Render, "SetPass Calls Count", 6), corners = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count", 6))
@@ -170,28 +171,30 @@ public class ScreenTests
         }
     }
 
-    // Memory that is thrown away makes a phone stop for a moment now and then. This says which part of the game makes it.
+    // Memory that is thrown away makes a phone stop for a moment now and then. This counts how often each part of the game asks for new memory in a frame.
     [UnityTest]
-    public IEnumerator Where_garbage_comes_from()
+    public IEnumerator Little_garbage()
     {
         yield return Start("garbage");
-        GameMain g = GameMain.Instance; string text = "Garbage per frame in KB:"; long now = 0; const BindingFlags all = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        Func<string, object> field = n => typeof(GameMain).GetField(n, all).GetValue(g);
-        g.Pose("lobby"); yield return Live(0.5f); g.Cam.enabled = false; yield return Garbage(null, x => now = x); text += " lobby " + Kb(now);
-        g.Pose("fight:war:2:run"); yield return Live(1); g.Cam.enabled = false; yield return Garbage(null, x => now = x); text += ", 10v10 " + Kb(now);
-        g.enabled = false; yield return Garbage(null, x => now = x); text += ", game stopped " + Kb(now);
-        g.Interface.Canvas.enabled = false; yield return Garbage(null, x => now = x); text += ", and without interface " + Kb(now); g.Interface.Canvas.enabled = true;
+        GameMain g = GameMain.Instance; const BindingFlags all = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic; Func<string, object> field = n => typeof(GameMain).GetField(n, all).GetValue(g);
+        g.Pose("fight:war:2:run"); yield return Live(1);
         var view = (FightView)field("view"); var hud = (Hud)field("hud"); var rig = (CameraRig)field("rig"); object fx = field("fx");
-        var tick = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), g, typeof(GameMain).GetMethod("SceneTick", all)); var draw = (Action<float>)Delegate.CreateDelegate(typeof(Action<float>), fx, fx.GetType().GetMethod("Draw", all));
-        var parts = new Dictionary<string, Action> { { "rules", () => tick() }, { "soldiers", () => view.Draw(0.5f, 0.016f) }, { "after a tick", () => view.After() }, { "hud", () => hud.Draw(0.016f, rig, false, 30, 0) }, { "effects", () => draw(0.016f) }, { "interface size", () => g.Interface.Fit() }, { "menus", () => g.Screens.Tick() }, { "camera", () => rig.Look(new Vector3(0, 2, 0), Vector3.zero, 60) } };
-        foreach (KeyValuePair<string, Action> part in parts) { yield return Garbage(part.Value, x => now = x); text += ", " + part.Key + " " + Kb(now); }
-        g.enabled = true; Tell(text);
+        var update = (Action)Delegate.CreateDelegate(typeof(Action), g, typeof(GameMain).GetMethod("Update", all)); var tick = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), g, typeof(GameMain).GetMethod("SceneTick", all)); var draw = (Action<float>)Delegate.CreateDelegate(typeof(Action<float>), fx, fx.GetType().GetMethod("Draw", all));
+        var parts = new Dictionary<string, Action> { { "a whole frame", update }, { "rules", () => tick() }, { "soldiers", () => view.Draw(0.5f, 0.016f) }, { "after a tick", () => view.After() }, { "hud", () => hud.Draw(0.016f, rig, false, 30, 0) }, { "effects", () => draw(0.016f) } };
+        string text = "New pieces of memory in 10v10:"; int whole = 0;
+        foreach (KeyValuePair<string, Action> part in parts)
+        {
+            var counts = new List<int>(); for (int i = 0; i < 9; i++) { counts.Add(News(part.Value)); yield return null; }
+            counts.Sort(); int middle = counts[counts.Count / 2]; if (part.Key == "a whole frame") whole = middle; text += " " + part.Key + " " + middle + ",";
+        }
+        Tell(text.TrimEnd(',')); Assert.Less(whole, 200, text);
     }
-    static string Kb(long bytes) { return (bytes / 1024f).ToString("0.0"); }
-    static IEnumerator Garbage(Action call, Action<long> result)
+    // Only this thread, so the editor around the game does not count.
+    static int News(Action call)
     {
-        for (int i = 0; i < 3; i++) { if (call != null) call(); yield return null; }
-        using (ProfilerRecorder r = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame", 15)) { for (int i = 0; i < 16; i++) { if (call != null) call(); yield return null; } result(Middle(r)); }
+        Recorder r = Recorder.Get("GC.Alloc"); r.enabled = false; r.FilterToCurrentThread(); r.enabled = true;
+        try { call(); } finally { r.enabled = false; r.CollectFromAllThreads(); }
+        return r.sampleBlockCount;
     }
 
     static long Middle(ProfilerRecorder r)
