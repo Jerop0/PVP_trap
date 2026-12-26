@@ -14,7 +14,7 @@ Rune Trap is now a realistic third-person shooter. Heroes, missions, monsters, b
 - A one-command installation of the server with its own certificate.
 
 **Changed**
-- The server runs exactly the commands of the phone and waits for late ones, so the own soldier no longer jumps back on a shaky line.
+- The server runs exactly the commands of the phone and waits for late ones, so the own soldier no longer jumps back on a shaky line. After a lost connection the game returns to the same place in the match by itself.
 - The server address can be typed in the settings.
 
 ## 0.3 - Rules version 3: guns (never released)

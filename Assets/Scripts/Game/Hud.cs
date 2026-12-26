@@ -43,6 +43,7 @@ namespace RuneTrap
         // overlays
         readonly Image vignette, blind; readonly RectTransform scope; readonly List<Image> arcs = new List<Image>(); readonly List<float> arcLeft = new List<float>(), arcYaw = new List<float>();
         readonly RectTransform dead; readonly Text deadBy, deadIn; readonly Image deadGun;
+        readonly RectTransform lost; readonly Text lostText; readonly Image lostIcon;
         readonly RectTransform work; readonly Image workFill; readonly Text workText;
         readonly List<Text> names = new List<Text>(); readonly List<Image> marks = new List<Image>(), signs = new List<Image>(); readonly List<Text> signText = new List<Text>();
         public Action Pause = delegate { }, Board = delegate { }; public Action<int> Drill = delegate { };
@@ -122,6 +123,9 @@ namespace RuneTrap
 
             dead = Ui.At(Ui.Rect("Dead", safe), 0.5f, 0, 0, -120, 520, 118); Ui.Fill(Ui.Image(dead, Art.PanelSprite, new Color(0.05f, 0.03f, 0.03f, 0.82f)));
             deadBy = Ui.Put(Ui.Label(dead, "", 24, Color.white, TextAnchor.MiddleLeft, true), 24, 12, 330, 34); deadIn = Ui.Put(Ui.Title(dead, "", 34, Ui.Gold), 24, 52, 330, 50); deadGun = Ui.Put(Ui.Image(dead, null, Color.white), 350, 16, 150, 84); deadGun.preserveAspect = true;
+
+            lost = Ui.At(Ui.Rect("Lost", safe), 0.5f, 1, 0, 92, 470, 72); Ui.Fill(Ui.Image(lost, Art.PanelSprite, new Color(0.30f, 0.05f, 0.03f, 0.92f)));
+            lostIcon = Ui.Put(Ui.Icon(lost, "radio", Color.white), 18, 14, 44, 44); Ui.Put(Ui.Label(lost, "Connection lost", 24, Color.white, TextAnchor.MiddleLeft, true), 80, 6, 370, 32); lostText = Ui.Put(Ui.Label(lost, "", 19, new Color(1, 0.86f, 0.78f), TextAnchor.MiddleLeft), 80, 36, 370, 28);
 
             drillBox = Ui.At(Ui.Rect("Drills", safe), 0.5f, 1, 0, 8, 560, 60);
             if (view.Training != null)
@@ -233,7 +237,9 @@ namespace RuneTrap
             World_(me, rig);
             Overlays(me, dt, rig);
             Messages(dt);
-            ping.text = offline > 0.5f ? Words.T("Connecting again...") : ms >= 0 ? ms + " ms" : ""; ping.color = offline > 0.5f || ms > 180 ? Ui.Bad : ms > 100 ? Ui.Gold : Ui.Dim;
+            bool gone = offline > 0.7f; On(lost, gone);
+            if (gone) { lostText.text = Words.T("Trying again. Your place is kept for") + " " + Mathf.CeilToInt(Mathf.Max(0, 20 - offline)) + " s"; lostIcon.color = new Color(1, 1, 1, Mathf.Repeat(Time.time, 1) < 0.5f ? 1 : 0.35f); }
+            ping.text = ms >= 0 && !gone ? ms + " ms" : ""; ping.color = ms > 180 ? Ui.Bad : ms > 100 ? Ui.Gold : Ui.Dim;
             if (view.Training != null)
             {
                 Training t = view.Training;

@@ -164,6 +164,7 @@ namespace RuneTrap
         void Bags(Box b, Sheet m)
         {
             bool along = b.Z1 - b.Z0 > b.X1 - b.X0; float len = along ? b.Z1 - b.Z0 : b.X1 - b.X0, tall = b.Y1 - b.Y0; int rows = Mathf.Max(1, Mathf.RoundToInt(tall / 0.24f)), n = Mathf.Max(1, Mathf.RoundToInt(len / 0.62f));
+            Slab(Get("sand", Look.Rgb(0x5C5240)), new Vector3(b.X0 + 0.07f, b.Y0, b.Z0 + 0.07f), new Vector3(b.X1 - 0.07f, b.Y1 - 0.05f, b.Z1 - 0.07f), new Skin("sand", 1.6f), false);      // a dark core, so nothing shines through between the bags
             for (int r = 0; r < rows; r++)
                 for (int i = 0; i <= n; i++)
                 {
