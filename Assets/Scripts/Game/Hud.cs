@@ -314,7 +314,7 @@ namespace RuneTrap
                 if (q.Shown != w.Id) { q.Shown = w.Id; q.Picture.sprite = Art.Weapon(w.Key); }
                 q.Back.color = on ? new Color(0.10f, 0.13f, 0.17f, 0.92f) : new Color(0.03f, 0.045f, 0.06f, 0.76f); q.Picture.color = new Color(1, 1, 1, on ? 1 : 0.82f); On(q.Line, on);
                 if (i == 2) continue;
-                bool low = me.Ammo[i] <= w.Magazine * 0.25f; q.Ammo.text = me.Ammo[i].ToString(); q.Ammo.color = low ? Ui.Bad : on ? Color.white : Ui.Dim; q.Spare.text = view.Fight.Endless ? "∞" : me.Spare[i].ToString();
+                bool low = me.Ammo[i] <= w.Magazine * 0.25f; q.Ammo.text = me.Ammo[i].ToString(); q.Ammo.color = low ? Ui.Bad : on ? Color.white : Ui.Dim; q.Spare.text = view.Fight.Endless ? "" : me.Spare[i].ToString();
             }
         }
 
