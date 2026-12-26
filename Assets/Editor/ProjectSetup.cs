@@ -168,6 +168,8 @@ public static class ProjectSetup
         Prepare();
         PlayerSettings.companyName = "My Studio";
         PlayerSettings.productName = "Rune Trap";
+        var icon = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Icon/icon.png");
+        if (icon != null) PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
         // CHANGE THIS before the first Google Play upload. It can never change afterwards.
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.mystudio.runetrap");
         PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);

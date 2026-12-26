@@ -1,21 +1,47 @@
 # Running the server
 
-The server machine only runs ready images. GitHub Actions compiles and tests them.
+Online matches, rankings and accounts need this server. Everybody who wants to play together uses the same one.
 
-## First time
-1. Copy the `deploy` folder to the machine (and `server/relay.js` if `docker-compose.yml` still starts it), keeping the folder structure.
-2. `cp .env.example .env`, set `DB_PASSWORD` (for example `openssl rand -hex 24`), `ADMIN_USER` and `ADMIN_PASSWORD`.
+## The easy way: one command
+You need a Linux machine with a public address (1 GB of memory is enough to start), Docker with Compose, and open ports 80 and 443.
+
+```
+git clone https://github.com/Jerop0/PVP_trap.git
+cd PVP_trap/deploy
+./install.sh
+```
+
+The script makes the passwords, compiles the server, starts it with a database and a certificate, checks it and prints
+- the address for the game, for example `https://203-0-113-7.sslip.io`. Type it in the game under **Settings > Account > Server**.
+- the address and password of the dashboard.
+
+With your own domain: point it to the machine first, then `./install.sh play.example.com`.
+Update: `git pull && ./install.sh`. It makes a backup first and keeps passwords and data.
+To build the address into the app, set the GitHub repository variable `RUNETRAP_API_URL` to it and run **Build Android** again.
+
+The script stops without changing anything when another website already uses the ports.
+
+## Behind an existing web server
+Use the image that GitHub Actions has built and tested (workflow **Rules and backend**).
+1. Copy the `deploy` folder to the machine.
+2. `cp .env.example .env`, set `DB_PASSWORD` (for example `openssl rand -hex 24`), `ADMIN_USER` and `ADMIN_PASSWORD` (12 or more letters).
 3. If the image is private, run `docker login ghcr.io` with a token that may read packages.
 4. `./deploy.sh <commit sha of a green build>`
-5. Add the site from `nginx.example.conf` to your reverse proxy and get a certificate.
-6. In GitHub, set the repository variable `RUNETRAP_API_URL` to `https://your-domain` and build the app again.
-7. Open `https://your-domain/admin`, sign in, then remove `ADMIN_USER` and `ADMIN_PASSWORD` from `.env`.
+5. Add the site from `nginx.example.conf` to your web server and get a certificate.
 
-Database changes run when the api starts, in order, each in its own transaction.
+Database changes run when the server starts, in order, each in its own transaction.
+
+## Settings in `.env`
+| Name | Meaning |
+|---|---|
+| `SEARCH_SECONDS` | How long the search waits for a full match (12). After that half of the players are enough, after twice as long two. |
+| `GOOGLE_WEB_CLIENT_ID`, `GOOGLE_PLAY_PACKAGE` | Google sign-in and purchases, see `docs/GOOGLE_SETUP.md`. Empty = off. |
+
+After the first sign-in at `/admin` take `ADMIN_USER` and `ADMIN_PASSWORD` out of `.env`.
 
 ## Backups
-- `backups/` gets one dump per day (kept 14 days) and one before every update. Copy them to another machine as well.
-- Restore into an empty database, then switch over:
+- `backups/` gets one dump per day and one before every update. Copy them to another machine as well.
+- Restore into an empty database, then switch over (easy way: add `-f easy.yml` after `docker compose`):
   ```
   docker compose stop api
   docker compose exec db createdb -U runetrap restored
@@ -25,5 +51,5 @@ Database changes run when the api starts, in order, each in its own transaction.
   ```
 
 ## Going back
-`./deploy.sh <older sha>` starts an older image. Most migrations only add things, so an older api normally works with a newer database.
-`002_battles.sql` is an exception: it renames columns for version 0.3. To go back to 0.2 after it, restore the `before-...` backup.
+`./deploy.sh <older sha>` starts an older image. Most migrations only add things, so an older server normally works with a newer database.
+`002_shooter.sql` is an exception: it removes the tables of the old fantasy game. To go back to version 0.2 after it, restore the `before-...` backup.

@@ -14,7 +14,8 @@ namespace RuneTrap
 
         void TasksPage(RectTransform r)
         {
-            float w = W - 36; ui.Tabs(Ui.Put(Ui.Rect("Tabs", r), 18, 0, w, 50), new[] { "Today", "This week", "Career" }, TabNow, Tab, w, 48);
+            float w = W - 36; ui.Tabs(Ui.Put(Ui.Rect("Tabs", r), 18, 0, w, 50), new[] { "Today", "This week", "Career", "Season" }, TabNow, Tab, w, 48);
+            if (TabNow == 3) { SeasonTab(r, w); return; }
             int list = TabNow, today = GameMain.Today; float top = 62;
             if (list == 0)
             {
@@ -43,6 +44,29 @@ namespace RuneTrap
             }
             Tall(c, count * (h + 8) + 34);
             if (list < 2) Ui.Put(Ui.Label(c, "New tasks in " + Ui.Left(list == 0 ? Ranks.End(Period.Day, Utc) - Utc : Ranks.End(Period.Week, Utc) - Utc), 17, Ui.Dim, TextAnchor.MiddleCenter), 0, count * (h + 8), w, 28);
+        }
+
+        // Thirty steps for playing online matches. The second row belongs to the season pass, which costs runes and holds no strength.
+        void SeasonTab(RectTransform r, float w)
+        {
+            Js s = Net.SeasonInfo; bool on = Net.SignedIn && !s.Empty; int xp = s["passXp"].Int, id = s["id"].Int, reached = Mathf.Min(Season.PassTiers, xp / Season.PassTier); bool premium = s["premium"].Bool;
+            RectTransform head = Ui.Put(Ui.Box(r, Glass, Color.clear, false), 18, 62, w, 92); Ui.Put(Ui.Title(head, on ? s["name"].Str.ToUpperInvariant() : "SEASON", 34, Color.white), 22, 8, 260, 44); Ui.Put(Ui.Label(head, on ? "Ends in " + Ui.Left(s["endsAt"].Date - Utc) : "Needs the server", 18, Ui.Dim), 22, 52, 260, 28);
+            Ui.Put(Ui.Label(head, "Step " + reached + " of " + Season.PassTiers, 21, Color.white, TextAnchor.MiddleLeft, true), 300, 12, 260, 30); Ui.Meter m = Ui.Bar(head, Ui.Gold, false, 15); Ui.Put(m.Root, 300, 48, Mathf.Max(200, w - 690), 26); m.Set(reached >= Season.PassTiers ? 1 : xp % Season.PassTier / (float)Season.PassTier, true); m.Label.text = xp % Season.PassTier + " / " + Season.PassTier;
+            Button buy = ui.Button(head, premium ? "Season pass active" : "Season pass   " + Net.Shop["passPrice"].Int + " runes", premium ? Ui.Style.Quiet : Ui.Style.Primary, () => Ask("Season pass", "Opens the second row of rewards until the end of the season: looks, gold and boosts, no strength.", "Buy", () => Net.Post("/v1/pass/buy", "{}", j => { Net.Refresh(); Toast("The season pass is active"); }, e => Toast(Online.Words(e)))), "crown", 20); Ui.At(buy, 1, 0.5f, -18, 0, 340, 62); Ui.Enable(buy, on && !premium);
+            RectTransform c = Scroll(r, 18, 166, 18, 14); var claimed = new HashSet<string>(s["claimed"].List.Select(x => x.Str)); float h = 62, side = (w - 110) / 2;
+            for (int i = 1; i <= Season.PassTiers; i++)
+            {
+                int tier = i; bool open = on && i <= reached; RectTransform t = Ui.Put(Ui.Rect("Step", c), 0, (i - 1) * (h + 6), w, h); Ui.Put(Ui.Title(t, i.ToString(), 34, open ? Ui.Gold : Ui.Dim, TextAnchor.MiddleCenter), 0, 0, 90, h);
+                foreach (bool gold in new[] { false, true })
+                {
+                    bool g = gold; PassReward q = PassReward.Get(i, g); bool done = claimed.Contains("pass." + id + "." + (g ? "premium" : "free") + "." + i), can = open && !done && (!g || premium); Cosmetic look = q.Kind == PassKind.Cosmetic ? Cosmetics.Get(q.Amount) : null;
+                    RectTransform b = Ui.Put(Ui.Box(t, new Color(g ? 0.17f : 0.10f, 0.13f, g ? 0.10f : 0.165f, done ? 0.45f : 0.95f), can ? Ui.Gold : Color.clear, false), 96 + (g ? side + 14 : 0), 0, side, h); Ui.Put(Ui.Icon(b, look != null ? look.Kind == CosmeticKind.Skin ? "rifle" : "shirt" : q.Kind == PassKind.Runes ? "rune" : q.Kind == PassKind.Gold ? "coins" : "boost", look != null ? RarityColor(look) : q.Kind == PassKind.Runes ? Ui.Mana : Ui.Gold), 16, 13, 36, 36);
+                    Ui.Put(Ui.Label(b, q.Text, 21, done ? Ui.Dim : Color.white, TextAnchor.MiddleLeft, true), 66, 0, side - 210, h); if (done) { Ui.At(Ui.Icon(b, "check", Ui.Good), 1, 0.5f, -20, 0, 32, 32); continue; }
+                    if (g && !premium) { Ui.At(Ui.Icon(b, "lock", Ui.Dim), 1, 0.5f, -22, 0, 26, 26); continue; }
+                    if (can) Ui.At(ui.Button(b, "Take", Ui.Style.Primary, () => Net.Post("/v1/pass/claim", Js.Write("tier", tier, "premium", g), j => { game.Sounds.Play(game.Sounds.Pickup); Net.Refresh(); }, e => Toast(Online.Words(e))), null, 20), 1, 0.5f, -10, 0, 120, 46);
+                }
+            }
+            Tall(c, Season.PassTiers * (h + 6));
         }
 
         void Got(Reward r)
@@ -112,7 +136,7 @@ namespace RuneTrap
             Action again = () => Open(Page.Settings);
             if (TabNow == 0)
             {
-                Slide(a, 20, "Turning speed", Settings.CameraSpeed, 0.3f, 2.5f, v => Settings.CameraSpeed = v, cw); Slide(a, 74, "Turning speed while aiming", Settings.AimSpeed, 0.2f, 1.5f, v => Settings.AimSpeed = v, cw); Slide(a, 128, "Button size", Settings.ButtonSize, 0.75f, 1.3f, v => Settings.ButtonSize = v, cw); Slide(a, 182, "Stick dead zone", Settings.Dead, 0.02f, 0.35f, v => Settings.Dead = v, cw);
+                Slide(a, 20, "Turning speed", Settings.CameraSpeed, 0.3f, 2.5f, v => Settings.CameraSpeed = v, cw); Slide(a, 74, "Turning speed while aiming", Settings.AimSpeed, 0.2f, 1.5f, v => Settings.AimSpeed = v, cw); Slide(a, 128, "Button size", Settings.ButtonSize, 0.75f, 1.3f, v => Settings.ButtonSize = v, cw); Ui.Put(ui.Button(a, "Move the buttons yourself", Ui.Style.Normal, () => { held = 0; Open(Page.Buttons); }, "fist", 20), 30, 472, cw, 54); Slide(a, 182, "Stick dead zone", Settings.Dead, 0.02f, 0.35f, v => Settings.Dead = v, cw);
                 Switch(a, 246, "Shoot by itself when an enemy is under the crosshair", Settings.AutoFire, v => { Settings.AutoFire = v; again(); }, cw); Switch(a, 302, "Slower turning over an enemy", Settings.Help, v => { Settings.Help = v; again(); }, cw); Switch(a, 358, "Left-handed: walk with the right thumb", Settings.LeftHanded, v => { Settings.LeftHanded = v; again(); }, cw); Switch(a, 414, "Camera closer to the soldier", Settings.Near, v => { Settings.Near = v; again(); }, cw);
                 Ui.Put(Ui.Title(b, "COMPUTER AND CONTROLLER", 28, Ui.Gold), 30, 14, cw, 38);
                 string[] k = { "Walk", "WASD, arrows  /  left stick", "Look", "Mouse  /  right stick", "Shoot, aim", "Mouse buttons  /  triggers", "Jump", "Space  /  A", "Kneel, lie down", "C, X  /  B", "Reload", "R  /  X", "Weapons", "1 2 3, wheel  /  Y", "Grenade, knife", "G, V  /  right stick press", "Skill, medkit", "F, H  /  LB", "Sprint", "Shift  /  left stick press", "Bomb", "Hold E  /  hold X" };
@@ -135,6 +159,29 @@ namespace RuneTrap
                 Ui.Put(ui.Button(b, "Credits", Ui.Style.Quiet, () => Tell("Credits", "Soldiers and movements: Microsoft Rocketbox (MIT). Surfaces: ambientCG (CC0). Icons: game-icons.net (CC BY 3.0) and the project's own set. Fonts: Rajdhani and Teko (SIL OFL). Weapons, maps and sounds were made for this game. The full list is in CREDITS.md."), "info", 20), 30, 200, 200, 54); Ui.Put(Ui.Label(b, "Version " + Application.version + "  -  rules " + NetConfig.Version, 17, Ui.Dim), 30, 262, cw, 30);
             }
             else Account(a, b, cw);
+        }
+
+        // Every button can be moved and made bigger or smaller.
+        int held = 0;
+        void ButtonsPage(RectTransform r)
+        {
+            var keys = new Controls(); Sprite map = Art.Map(0); if (map != null) { float iw = Mathf.Max(W + 400, H * 16 / 9f); Ui.At(Ui.Image(r, map, new Color(0.62f, 0.62f, 0.62f)), 0.5f, 0.5f, 0, 0, iw, iw * 9 / 16f); }
+            float k = ((RectTransform)ui.Canvas.transform).rect.height / View.Height; RectTransform area = Ui.Rect("Area", r); area.anchorMin = area.anchorMax = Vector2.zero; area.sizeDelta = Vector2.zero; Rect safe = View.Safe; area.pivot = Vector2.zero; area.anchoredPosition = new Vector2(-safe.xMin, -safe.yMin) * k;
+            var knobs = new Image[14]; Slider size = null; Action place = () =>
+            {
+                keys.Layout();
+                for (int i = 0; i < 14; i++) { if (knobs[i] == null) continue; Vector2 at = i == 13 ? keys.StickCentre : keys.Keys[i].At; float d = (i == 13 ? keys.StickRadius : keys.Keys[i].Radius) * 2 * k; RectTransform q = knobs[i].rectTransform; q.anchorMin = q.anchorMax = Vector2.zero; q.pivot = new Vector2(0.5f, 0.5f); q.anchoredPosition = at * k; q.sizeDelta = new Vector2(d, d); knobs[i].color = i == held ? new Color(1, 0.55f, 0.12f, 0.8f) : i == 0 ? new Color(0.72f, 0.16f, 0.10f, 0.75f) : new Color(0.03f, 0.045f, 0.06f, 0.7f); float pad = d * (i == 13 ? 0.34f : 0.23f); Ui.Fill(knobs[i].transform.GetChild(1).GetComponent<Image>(), pad, pad, pad, pad); }
+            };
+            for (int i = 0; i < 14; i++)
+            {
+                if (i == (int)Controls.Key.Swap) continue; int n = i; Image b = Ui.Image(area, Art.Disc, Color.white, true); knobs[i] = b; Ui.Fill(Ui.Image(b.transform, Art.Hoop, new Color(1, 1, 1, 0.7f))); Ui.Icon(b.transform, i == 13 ? "boot" : i == (int)Controls.Key.Skill ? Men.Of(P.Man).Icon : Hud.keyIcon[i], Color.white);
+                Mover m = b.gameObject.AddComponent<Mover>(); m.Taken = () => { held = n; if (size != null) size.value = Controls.Places[n].Size; place(); }; m.Moved = d => { Controls.Places[n].Move += d * (720f / View.Height); place(); };
+            }
+            RectTransform bar = Ui.At(Ui.Box(r, Dark, new Color(1, 1, 1, 0.12f)), 0.5f, 1, 0, 12, 860, 118); Ui.Put(Ui.Title(bar, "MOVE THE BUTTONS WITH YOUR FINGER", 28, Color.white), 22, 6, 520, 40);
+            Ui.Put(Ui.Label(bar, "Size of the orange one", 18, Ui.Dim), 22, 48, 200, 28); RectTransform sr = Ui.Put(Ui.Rect("Size", bar), 230, 42, 250, 38); ui.Slider(sr, Controls.Places[held].Size, 0.6f, 1.8f, v => { Controls.Places[held].Size = v; place(); }); size = sr.GetComponent<Slider>();
+            Ui.Put(Ui.Label(bar, "How clearly you see them", 18, Ui.Dim), 22, 82, 200, 28); ui.Slider(Ui.Put(Ui.Rect("Alpha", bar), 230, 78, 250, 38), Settings.HudAlpha, 0.25f, 1, v => Settings.HudAlpha = v);
+            Ui.At(ui.Button(bar, "As before", Ui.Style.Quiet, () => { Controls.ResetPlaces(); Settings.HudAlpha = 1; Open(Page.Buttons); }, "reload", 20), 1, 0.5f, -186, 0, 170, 72); Ui.At(ui.Button(bar, "Done", Ui.Style.Primary, () => GoBack(), "check", 21), 1, 0.5f, -14, 0, 160, 72);
+            place();
         }
 
         static void Cross(RectTransform t, int n, Color c)

@@ -1,6 +1,23 @@
 # Changelog
 
-## 0.3 - Rules version 3: guns
+## 0.4 - Rules version 6: the shooter
+Rune Trap is now a realistic third-person shooter. Heroes, missions, monsters, bots and Wi-Fi rooms are gone. Gold from older saves is kept, and the level becomes a first soldier level.
+
+**Added**
+- Eleven soldiers with real people and motion capture, 29 weapons, outfits and weapon skins, seven maps with real surfaces.
+- Free look in all directions, jumping, kneeling, lying down, sprinting, sniper scope, grenades, knives, armour, medkits, one skill per soldier.
+- Exact hits: only the drawn body counts, exactly under the crosshair. The points that can be hit are measured from the drawn soldier in every stance and step.
+- Modes with real players only: 1v1, 3v3 Control, 5v5 Team Deathmatch, 10v10 Domination, free for all, Bomb, private rooms.
+- Rankings of the day, the week and the month with rewards, a season rating per mode, an event for every day of the week.
+- Training ground with three drills, daily and weekly tasks, career goals.
+- New HUD and menus, twelve crosshairs, keyboard, mouse and controller.
+- A one-command installation of the server with its own certificate.
+
+**Changed**
+- The server runs exactly the commands of the phone and waits for late ones, so the own soldier no longer jumps back on a shaky line.
+- The server address can be typed in the settings.
+
+## 0.3 - Rules version 3: guns (never released)
 Rune Trap is now a gun game with skills. Old and new apps cannot play together. Older saves keep everything: hero, level, stars, gear, gold and looks.
 
 **Added**

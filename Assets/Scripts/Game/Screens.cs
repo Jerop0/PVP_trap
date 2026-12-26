@@ -7,7 +7,7 @@ using UnityEngine.UI;
 
 namespace RuneTrap
 {
-    public enum Page { None, Lobby, Play, Training, Weapons, Soldiers, Tasks, Ranking, Shop, Settings, Waiting, Result }
+    public enum Page { None, Lobby, Play, Training, Weapons, Soldiers, Tasks, Ranking, Shop, Settings, Waiting, Result, Buttons }
 
     // All menus. A page is thrown away and built again whenever something changes; that keeps every page a simple list of pieces.
     public partial class Screens
@@ -56,6 +56,7 @@ namespace RuneTrap
                 case Page.Shop: ShopPage(Head("Shop", root)); break;
                 case Page.Settings: SettingsPage(Head("Settings", root)); break;
                 case Page.Waiting: WaitingPage(root); break;
+                case Page.Buttons: ButtonsPage(root); break;
             }
             float at; if (scroll != null && scrolled.TryGetValue(p, out at)) scroll.verticalNormalizedPosition = at;
             if (other) Entrance.On(root);
@@ -65,7 +66,7 @@ namespace RuneTrap
 
         public void Refresh()
         {
-            if (Now == Page.None || Now == Page.Result) return;
+            if (Now == Page.None || Now == Page.Result || Now == Page.Buttons) return;
             foreach (InputField f in ui.Safe.GetComponentsInChildren<InputField>()) if (f.isFocused) return;      // somebody is typing
             Open(Now);
         }
@@ -77,6 +78,7 @@ namespace RuneTrap
         {
             if (popup != null) { ClosePopup(); return true; }
             if (Now == Page.Waiting) { game.CancelSearch(); Open(Page.Play); return true; }
+            if (Now == Page.Buttons) { Controls.KeepPlaces(); Open(Page.Settings); return true; }
             if (Now == Page.Lobby || Now == Page.None) return false;
             game.Show(game.Mine); Open(Page.Lobby); return true;
         }
@@ -297,5 +299,13 @@ namespace RuneTrap
     {
         public Action<float> Turn = delegate { };
         public void OnDrag(PointerEventData e) { Turn(e.delta.x); }
+    }
+
+    // A button that can be pushed around.
+    public class Mover : MonoBehaviour, IDragHandler, IPointerDownHandler
+    {
+        public Action Taken = delegate { }; public Action<Vector2> Moved = delegate { };
+        public void OnPointerDown(PointerEventData e) { Taken(); }
+        public void OnDrag(PointerEventData e) { Moved(e.delta); }
     }
 }

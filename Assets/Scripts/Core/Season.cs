@@ -27,12 +27,11 @@ namespace RuneTrap.Core
         // tier 1..30
         public static PassReward Get(int tier, bool premium)
         {
+            // The row that costs runes gives looks and runes back, never gold or anything that helps in a match.
             if (premium)
             {
-                if (tier == 1) return new PassReward(PassKind.Cosmetic, 127);
-                if (tier == 15) return new PassReward(PassKind.Cosmetic, 109);
-                if (tier == 30) return new PassReward(PassKind.Cosmetic, 129);
-                return tier % 5 == 0 ? new PassReward(PassKind.Runes, 40) : tier % 2 == 0 ? new PassReward(PassKind.Coins, 2) : new PassReward(PassKind.Gold, 200 + 15 * tier);
+                int look = tier == 1 ? 127 : tier == 8 ? 145 : tier == 15 ? 109 : tier == 22 ? 105 : tier == 30 ? 129 : 0;
+                return look > 0 ? new PassReward(PassKind.Cosmetic, look) : new PassReward(PassKind.Runes, tier % 5 == 0 ? 25 : 10);
             }
             if (tier == 30) return new PassReward(PassKind.Cosmetic, 125);
             return tier % 10 == 0 ? new PassReward(PassKind.Runes, 30) : tier % 3 == 0 ? new PassReward(PassKind.Xp, 2) : new PassReward(PassKind.Gold, 80 + 8 * tier);

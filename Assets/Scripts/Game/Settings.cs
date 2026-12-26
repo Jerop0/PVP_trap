@@ -16,6 +16,7 @@ namespace RuneTrap
         public static float AimSpeed { get { return PlayerPrefs.GetFloat("set.aim", 0.6f); } set { PlayerPrefs.SetFloat("set.aim", value); } }       // turning while aiming, compared to normal
         public static bool Near { get { return PlayerPrefs.GetInt("set.near", 0) == 1; } set { PlayerPrefs.SetInt("set.near", value ? 1 : 0); } }     // camera closer to the soldier
         public static bool Help { get { return PlayerPrefs.GetInt("set.help", 1) == 1; } set { PlayerPrefs.SetInt("set.help", value ? 1 : 0); } }     // the view turns a little slower over an enemy
+        public static float HudAlpha { get { return PlayerPrefs.GetFloat("set.hud", 1f); } set { PlayerPrefs.SetFloat("set.hud", value); } }       // how clearly the thumb buttons are seen
         public static float CameraSpeed { get { return PlayerPrefs.GetFloat("set.cam", 1f); } set { PlayerPrefs.SetFloat("set.cam", value); } }
         public static bool Calm { get { return PlayerPrefs.GetInt("set.calm", 0) == 1; } set { PlayerPrefs.SetInt("set.calm", value ? 1 : 0); } }      // less motion, no shaking
         public static bool LeftHanded { get { return PlayerPrefs.GetInt("set.left", 0) == 1; } set { PlayerPrefs.SetInt("set.left", value ? 1 : 0); } }

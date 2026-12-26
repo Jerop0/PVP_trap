@@ -26,7 +26,7 @@ namespace RuneTrap
         // thumb buttons
         class Knob { public RectTransform At; public Image Back, Ring, Icon, Fill; public Text Small; public Controls.Key Key; }
         readonly Knob[] knobs = new Knob[13];
-        readonly Image stick, stickKnob, stickArrow;
+        readonly Image stick, stickKnob, stickArrow; readonly CanvasGroup thumbs; readonly RectTransform thumbArea;
         // own state
         readonly Image[] health = new Image[10], armour = new Image[10]; readonly Text hp, ap; readonly Image hpIcon;
         class Card { public RectTransform At; public Image Back, Line, Picture; public Text Ammo, Spare; public int Shown = -1; }
@@ -68,6 +68,7 @@ namespace RuneTrap
             headMark = Ui.At(Ui.Icon(cross, "headshot", Ui.Bad), 0.5f, 0.5f, 0, -52, 38, 38);
             damage = Ui.At(Ui.Title(cross, "", 30, Color.white), 0.5f, 0.5f, 92, -26, 130, 34);
 
+            thumbArea = Ui.Rect("Thumbs", Root); thumbs = thumbArea.gameObject.AddComponent<CanvasGroup>(); thumbs.blocksRaycasts = false;
             Buttons(out stick, out stickKnob, out stickArrow);
 
             // health and armour
@@ -147,17 +148,17 @@ namespace RuneTrap
             return s;
         }
 
-        static readonly string[] keyIcon = { "fire", "aim", "jump", "crouch", "prone", "reload", "grenade", "knife", "heal", "star", "fire", "bomb", "reload" };
+        public static readonly string[] keyIcon = { "fire", "aim", "jump", "crouch", "prone", "reload", "grenade", "knife", "heal", "star", "fire", "bomb", "reload" };
 
         void Buttons(out Image back, out Image knob, out Image arrow)
         {
-            back = Ui.At(Ui.Image(Root, Art.Disc, new Color(0.02f, 0.03f, 0.04f, 0.42f)), 0, 0, 0, 0, 180, 180); Image r = Ui.Image(back.transform, Art.Hoop, new Color(1, 1, 1, 0.32f)); Ui.Fill(r);
-            knob = Ui.At(Ui.Image(Root, Art.Disc, new Color(1, 1, 1, 0.55f)), 0, 0, 0, 0, 76, 76);
+            back = Ui.At(Ui.Image(thumbArea, Art.Disc, new Color(0.02f, 0.03f, 0.04f, 0.42f)), 0, 0, 0, 0, 180, 180); Image r = Ui.Image(back.transform, Art.Hoop, new Color(1, 1, 1, 0.32f)); Ui.Fill(r);
+            knob = Ui.At(Ui.Image(thumbArea, Art.Disc, new Color(1, 1, 1, 0.55f)), 0, 0, 0, 0, 76, 76);
             arrow = Ui.At(Ui.Icon(back.transform, "speed", new Color(1, 1, 1, 0.8f)), 0.5f, 1, 0, -40, 34, 34);
             for (int i = 0; i < 12; i++)
             {
                 var b = new Knob { Key = (Controls.Key)i }; knobs[i] = b;
-                b.Back = Ui.At(Ui.Image(Root, Art.Disc, new Color(0.03f, 0.045f, 0.06f, 0.5f)), 0, 0, 0, 0, 80, 80); b.At = b.Back.rectTransform;
+                b.Back = Ui.At(Ui.Image(thumbArea, Art.Disc, new Color(0.03f, 0.045f, 0.06f, 0.5f)), 0, 0, 0, 0, 80, 80); b.At = b.Back.rectTransform;
                 b.Fill = Ui.Image(b.At, Art.Disc, new Color(0, 0, 0, 0.62f)); Ui.Fill(b.Fill); b.Fill.type = Image.Type.Filled; b.Fill.fillMethod = Image.FillMethod.Radial360; b.Fill.fillOrigin = 2; b.Fill.fillClockwise = false; b.Fill.fillAmount = 0;
                 b.Ring = Ui.Image(b.At, Art.Hoop, new Color(1, 1, 1, 0.55f)); Ui.Fill(b.Ring);
                 string icon = keyIcon[i]; if (b.Key == Controls.Key.Grenade) icon = view.Self.Arms[3] == 25 ? "grenade" : Weapons.All[view.Self.Arms[3]].Icon; if (b.Key == Controls.Key.Skill) icon = Men.Of(view.Self.Man.Id).Icon;
@@ -269,7 +270,7 @@ namespace RuneTrap
         void Thumbs(Soldier me)
         {
             bool touch = (Application.isMobilePlatform || View.Fixed.x > 0) && !Pad.Active, on = touch && me.Alive;
-            On(stick, on); On(stickKnob, on);
+            On(stick, on); On(stickKnob, on); thumbs.alpha = Settings.HudAlpha;
             if (on) { PlaceAt(stick, On(keys.StickCentre), keys.StickRadius * 2 * k); PlaceAt(stickKnob, On(keys.StickKnob), keys.StickRadius * 0.86f * k); stickKnob.color = keys.SprintLock ? Ui.Gold : new Color(1, 1, 1, keys.StickOn ? 0.75f : 0.45f); stickArrow.color = keys.SprintLock ? Ui.Gold : new Color(1, 1, 1, keys.StickOn ? 0.8f : 0); }
             for (int i = 0; i < 12; i++)
             {

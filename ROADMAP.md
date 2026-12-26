@@ -1,22 +1,19 @@
 # Roadmap
 
-## Needed before a public online release
-1. Domain, certificate and first deployment (`deploy/README.md`).
-2. Google values and a closed test with real test purchases (`docs/GOOGLE_SETUP.md`).
-3. Play on real phones: frame rate, heat, touch feel, 4:3 tablets, slow networks.
-4. Balance with real players. Bots only show that no class and no gun is hopeless.
-5. Privacy policy page and a public page for account deletion.
+## Needed before a public release
+1. A running server (`deploy/README.md`) and its address in the app.
+2. Play on real phones: touch feel, frame rate in 10v10, heat, slow networks.
+3. Balance with real players. The times to kill are close together, but only on paper.
+4. Privacy policy page, a public page for account deletion, the age rating of the store.
+5. Google values and a closed test with real test purchases (`docs/GOOGLE_SETUP.md`).
 
-## Next
-- Groups: search for a battle together with friends (today: private rooms, without rating).
-- Quick signals to teammates (attack, help, hold), and a report button for real players.
-- Armour, helmets and boots that change the hero model (today only weapons, outfits, wings, auras and light do).
-- More animations. All fighters share twelve clips, so some spells differ by effect more than by pose.
-- Characters walking in saved cities, and shops that improve with saved lands.
-- Mounts, breakable scenery, invitations by link, watching duels, profiles of other players.
-- Google Play Games achievements.
-- Story in German and Spanish.
-- Editing missions in the dashboard (today: numbers of heroes, monsters and spells).
+## Next, as the owner wants it
+- Levels and soldier skills in depth: more than one skill per soldier, upgrades, a reason to play every soldier.
+- More maps with more scenery: cars, trees, windows, roofs, stairs inside houses.
+- Clans, friends list, groups in the normal search, quick signals to the team, a report button.
 
 ## Later
-More chapters: `Missions.cs` takes new rows, and stars are saved by position, so always add at the end.
+- Weapon parts: sights, silencers, magazines.
+- Vehicles, a big map for many players.
+- Recorded weapon sounds instead of calculated ones.
+- More languages. All texts already go through `Words.cs`.

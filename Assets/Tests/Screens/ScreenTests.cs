@@ -17,7 +17,7 @@ public class ScreenTests
     const string Folder = "Screenshots";
     static readonly Vector2Int Size = new Vector2Int(1600, 720);
 
-    static readonly string[] Pages = { "lobby", "play", "drills", "weapons", "weapons:1", "weapons:2", "weapons:3", "soldiers", "tasks", "tasks:2", "ranking", "ranking:1", "ranking:2", "ranking:3", "shop", "shop:1", "shop:3", "settings", "settings:1", "settings:2", "settings:3" };
+    static readonly string[] Pages = { "lobby", "play", "drills", "weapons", "weapons:1", "weapons:2", "weapons:3", "soldiers", "tasks", "tasks:2", "ranking", "ranking:1", "ranking:2", "ranking:3", "shop", "shop:1", "shop:3", "settings", "settings:1", "settings:2", "settings:3", "tasks:3", "buttons" };
 
     [UnityTest]
     public IEnumerator Every_screen_opens([ValueSource(nameof(Pages))] string page)

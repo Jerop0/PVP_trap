@@ -10,6 +10,6 @@ The icons for fire, scope, reload, crouch, prone, jump, sprint, grenade, smoke, 
 
 **Fonts**, SIL Open Font License 1.1 (texts in `licenses/`): Rajdhani by Indian Type Foundry, Teko by The Teko Project Authors.
 
-**Own work:** all other weapons and items (built by `tools/assets/guns.py`), maps, effects and sounds.
+**Own work:** all other weapons and items (built by `tools/assets/guns.py`), maps, effects and sounds. The pictures in `Maps` and `Items` were taken from the game itself.
 
 `tools/assets` holds the scripts that made the files in `Assets/Resources` from the sources above.

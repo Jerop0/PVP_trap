@@ -35,7 +35,7 @@ The server checks signature, audience and expiry of the token and stores only Go
 How a purchase works: the phone sends the purchase token to the server, the server asks Google, books the runes once, then marks the purchase as used. Every ten minutes the server finishes interrupted purchases and takes back refunded ones.
 
 ## 4. Google Play Games
-Not included. Its sign-in would be a second identity next to the one above, and achievements already live in the game. See ROADMAP.md.
+Not included. Its sign-in would be a second identity next to the one above, and goals already live in the game.
 
 ## Values at a glance
 

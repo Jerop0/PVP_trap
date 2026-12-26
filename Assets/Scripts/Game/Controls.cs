@@ -24,14 +24,32 @@ namespace RuneTrap
         public Button this[Key k] { get { return Keys[(int)k]; } }
         static bool Desk { get { return !Application.isMobilePlatform; } }
 
+        // Where the player has moved the buttons to. The last entry is the walking stick. Units: a screen 720 high.
+        public class Own { public Vector2 Move; public float Size = 1; }
+        static Own[] own;
+        public static Own[] Places
+        {
+            get
+            {
+                if (own != null) return own;
+                own = new Own[14];
+                for (int i = 0; i < own.Length; i++) own[i] = new Own { Move = new Vector2(PlayerPrefs.GetFloat("hud.x" + i, 0), PlayerPrefs.GetFloat("hud.y" + i, 0)), Size = Mathf.Clamp(PlayerPrefs.GetFloat("hud.s" + i, 1), 0.6f, 1.8f) };
+                return own;
+            }
+        }
+        public static void KeepPlaces() { for (int i = 0; i < Places.Length; i++) { PlayerPrefs.SetFloat("hud.x" + i, own[i].Move.x); PlayerPrefs.SetFloat("hud.y" + i, own[i].Move.y); PlayerPrefs.SetFloat("hud.s" + i, own[i].Size); } PlayerPrefs.Save(); }
+        public static void ResetPlaces() { foreach (Own o in Places) { o.Move = Vector2.zero; o.Size = 1; } KeepPlaces(); }
+        // Never outside the screen, whatever was saved on another phone.
+        static Vector2 Inside(Vector2 p, float r, Rect s) { return new Vector2(Mathf.Clamp(p.x, s.xMin + r * 0.6f, s.xMax - r * 0.6f), Mathf.Clamp(p.y, s.yMin + r * 0.6f, s.yMax - r * 0.6f)); }
+
         public void Layout()
         {
             Rect s = View.Safe; float u = View.Height / 720f, k = Settings.ButtonSize; bool left = Settings.LeftHanded;
-            System.Action<Key, float, float, float> put = (key, x, y, r) => { Button b = this[key]; b.At = new Vector2(left ? s.xMin + x * u * k : s.xMax - x * u * k, s.yMin + y * u * k); b.Radius = r * u * k; };
-            put(Key.Fire, 168, 176, 62); put(Key.Aim, 74, 292, 40); put(Key.Jump, 52, 186, 38); put(Key.Crouch, 66, 88, 36); put(Key.Prone, 154, 62, 34); put(Key.Reload, 262, 88, 34); put(Key.Grenade, 286, 186, 34); put(Key.Knife, 236, 284, 32); put(Key.Heal, 156, 330, 32); put(Key.Skill, 64, 392, 40); put(Key.Use, 420, 300, 46); put(Key.Swap, 9999, 9999, 1);
-            Button f = this[Key.Fire2]; f.At = new Vector2(left ? s.xMax - 96 * u * k : s.xMin + 96 * u * k, s.yMin + 372 * u * k); f.Radius = 40 * u * k;
-            StickRadius = 88 * u * k;
-            if (!StickOn) StickCentre = StickKnob = new Vector2(left ? s.xMax - 172 * u : s.xMin + 172 * u, s.yMin + 168 * u);
+            System.Action<Key, float, float, float> put = (key, x, y, r) => { Button b = this[key]; Own o = Places[(int)key]; b.Radius = r * u * k * o.Size; b.At = Inside(new Vector2(left ? s.xMin + x * u * k : s.xMax - x * u * k, s.yMin + y * u * k) + o.Move * u, b.Radius, s); };
+            put(Key.Fire, 168, 176, 62); put(Key.Aim, 74, 292, 40); put(Key.Jump, 52, 186, 38); put(Key.Crouch, 66, 88, 36); put(Key.Prone, 154, 62, 34); put(Key.Reload, 262, 88, 34); put(Key.Grenade, 286, 186, 34); put(Key.Knife, 236, 284, 32); put(Key.Heal, 156, 330, 32); put(Key.Skill, 64, 392, 40); put(Key.Use, 420, 300, 46); this[Key.Swap].At = Vector2.one * -9999; this[Key.Swap].Radius = 1;
+            Button f = this[Key.Fire2]; Own p = Places[(int)Key.Fire2], q = Places[13]; f.Radius = 40 * u * k * p.Size; f.At = Inside(new Vector2(left ? s.xMax - 96 * u * k : s.xMin + 96 * u * k, s.yMin + 372 * u * k) + p.Move * u, f.Radius, s);
+            StickRadius = 88 * u * k * q.Size;
+            if (!StickOn) StickCentre = StickKnob = Inside(new Vector2(left ? s.xMax - 172 * u : s.xMin + 172 * u, s.yMin + 168 * u) + q.Move * u, StickRadius, s);
         }
 
         public void Reset()
@@ -152,11 +170,12 @@ namespace RuneTrap
     public static class Pad
     {
         public static bool Active; public static Vector2 Move; public static bool Fire, Sprint, Use;
-        static bool aimWas;
+        static bool aimWas, any; static float nextLook;
         static float Axis(string n) { try { return Input.GetAxisRaw(n); } catch (System.ArgumentException) { return 0; } }
         public static void Read(Controls c, Soldier me, float zoom, float dt)
         {
-            string[] names = Input.GetJoystickNames(); bool any = false; foreach (string n in names) if (!string.IsNullOrEmpty(n)) any = true;
+            // Asking for the names costs time, so only now and then.
+            if (Time.unscaledTime > nextLook) { nextLook = Time.unscaledTime + 2; any = false; foreach (string n in Input.GetJoystickNames()) if (!string.IsNullOrEmpty(n)) any = true; }
             Fire = Use = false; if (!any) { Active = false; Move = Vector2.zero; Sprint = false; return; }
             Move = new Vector2(Axis("PadX"), Axis("PadY")); var look = new Vector2(Axis("PadLookX"), Axis("PadLookY"));
             if (Move.magnitude > 0.2f || look.magnitude > 0.2f) Active = true;
