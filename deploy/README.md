@@ -17,6 +17,8 @@ The script makes the passwords, compiles the server, starts it with a database a
 - the address for the game, for example `https://203-0-113-7.sslip.io`. Type it in the game under **Settings > Account > Server**.
 - the address and password of the dashboard.
 
+If the script says that the address does not answer, look at its last lines: closed ports are the usual reason. The free name can also reach the limit of its certificate authority; then use your own domain.
+
 With your own domain: point it to the machine first, then `./install.sh play.example.com`.
 Update: `git pull && ./install.sh`. It makes a backup first and keeps passwords and data.
 To build the address into the app, set the GitHub repository variable `RUNETRAP_API_URL` to it and run **Build Android** again.
