@@ -36,7 +36,7 @@ public class OnlineTests
         Assert.AreNotEqual("", url, "The server does not answer. " + tried);
 
         // Drawing is switched on for the pictures only: without a graphics card it would be far too slow for thirty ticks a second.
-        yield return ScreenTests.Start();
+        yield return ScreenTests.Start("online duel");
         GameMain g = GameMain.Instance; g.Cam.enabled = false; Online o = g.Online; string number = (Environment.TickCount & 0xFFFF).ToString();
         g.Pose("lobby");
         o.Use("");
@@ -83,7 +83,8 @@ public class OnlineTests
         yield return Take("online-result");
         // Such a short match gives no points for the day, and tables show players only after some matches. But the own season rating counts it.
         Func<int> played = () => { foreach (Js r in o.SeasonInfo["ratings"].List) if (r["mode"].Str == "duel") return r["wins"].Int + r["losses"].Int; return 0; };
-        o.Refresh(); yield return Until(() => played() > 0, 25); Assert.AreEqual(1, played(), "the duel is missing in the season rating");
+        for (int i = 0; i < 10 && played() == 0; i++) { o.Refresh(); yield return Until(() => played() > 0, 3); }       // the server books a match that was left a moment later
+        Assert.AreEqual(1, played(), "the duel is missing in the season rating");
         g.Pose("ranking"); yield return Until(() => false, 1.5f); yield return Take("online-ranking");
     }
 

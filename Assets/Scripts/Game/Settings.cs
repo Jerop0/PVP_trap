@@ -37,6 +37,7 @@ namespace RuneTrap
             QualitySettings.shadowDistance = Quality == Level.Medium ? 32 : Quality == Level.High ? 48 : 70;
             QualitySettings.shadowCascades = Quality == Level.Ultra ? 2 : 0;
             QualitySettings.pixelLightCount = Quality == Level.Low ? 1 : Quality == Level.Medium ? 2 : 4;
+            QualitySettings.anisotropicFiltering = Quality == Level.Low ? AnisotropicFiltering.Disable : AnisotropicFiltering.Enable;
             QualitySettings.antiAliasing = Quality >= Level.High ? 4 : Quality == Level.Medium ? 2 : 0;
             // Fewer pixels on slow phones. The interface keeps its size because it scales with the screen.
             if (Application.isMobilePlatform)

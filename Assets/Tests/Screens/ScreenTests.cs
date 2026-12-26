@@ -24,9 +24,9 @@ public class ScreenTests
     [UnityTest]
     public IEnumerator Every_screen_opens([ValueSource(nameof(Pages))] string page)
     {
-        yield return Start();
+        yield return Start(page);
         GameMain.Instance.Pose(page);
-        for (int i = 0; i < 8; i++) yield return null;
+        yield return Live(0.4f);
         Picture(page.Replace(':', '-'));
     }
 
@@ -36,9 +36,9 @@ public class ScreenTests
     [UnityTest]
     public IEnumerator Every_kind_of_fight_runs([ValueSource(nameof(Fights))] string fight)
     {
-        yield return Start();
+        yield return Start(fight);
         GameMain.Instance.Pose(fight);
-        for (int i = 0; i < 40; i++) yield return null;
+        yield return Live(1.5f);
         Picture(fight.Replace(':', '-'));
     }
 
@@ -46,7 +46,7 @@ public class ScreenTests
     [UnityTest]
     public IEnumerator The_target_is_the_drawn_soldier()
     {
-        yield return Start();
+        yield return Start("measuring the body");
         float worst = 0; string where = "";
         foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
         {
@@ -60,8 +60,19 @@ public class ScreenTests
         Assert.Greater(worst, 0, "nothing was measured");
     }
 
-    public static IEnumerator Start()
+    // Lets the game run without drawing, then draws once. Without a graphics card one picture takes a second or more.
+    public static IEnumerator Live(float seconds)
     {
+        Camera c = GameMain.Instance.Cam; float end = Time.time + seconds; c.enabled = false;
+        for (int n = 0; Time.time < end || n < 8; n++) yield return null;
+        c.enabled = true; yield return null;
+    }
+
+    static void Tell(string text) { Debug.Log(text); Directory.CreateDirectory(Folder); File.AppendAllText(Path.Combine(Folder, "looks.txt"), text + "\n"); }
+
+    public static IEnumerator Start(string name)
+    {
+        Directory.CreateDirectory(Folder); File.WriteAllText(Path.Combine(Folder, "last.txt"), name + ", began after " + (int)Time.realtimeSinceStartup + " s");      // if the tests stop, the report names the one that hangs
         LogAssert.ignoreFailingMessages = true;
         View.Fixed = Size;
         if (GameMain.Instance == null) new GameObject("RuneTrap").AddComponent<GameMain>();
@@ -82,21 +93,45 @@ public class ScreenTests
     {
         if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) { Assert.Ignore("No graphics device on this machine: the screen was opened, but no picture was taken."); return; }
         Canvas.ForceUpdateCanvases();
-        Camera cam = GameMain.Instance.Cam;
-        cam.Render();
-        RenderTexture.active = target;
-        var t = new Texture2D(Size.x, Size.y, TextureFormat.RGB24, false);
-        t.ReadPixels(new Rect(0, 0, Size.x, Size.y), 0, 0);
-        t.Apply();
-        RenderTexture.active = null;
+        float took; Texture2D t = Draw(out took);
         Directory.CreateDirectory(Folder);
         File.WriteAllBytes(Path.Combine(Folder, name + ".png"), t.EncodeToPNG());
-        Judge(name, t.GetPixels32());
+        Judge(name, t.GetPixels32(), took);
         UnityEngine.Object.Destroy(t);
     }
 
+    // One picture, and how long it takes. Reading the points back waits until everything is really drawn.
+    static Texture2D Draw(out float took)
+    {
+        float begin = Time.realtimeSinceStartup; GameMain.Instance.Cam.Render(); RenderTexture.active = target;
+        var t = new Texture2D(Size.x, Size.y, TextureFormat.RGB24, false); t.ReadPixels(new Rect(0, 0, Size.x, Size.y), 0, 0); t.Apply(); RenderTexture.active = null;
+        took = Time.realtimeSinceStartup - begin; return t;
+    }
+
+    // What makes a picture expensive? Leaves out one thing after the other. Only a report: a calculated graphics card is not a phone.
+    [UnityTest]
+    public IEnumerator What_drawing_costs([Values("fight:team:0:man4-z22-gold", "fight:team:0:man3-z22-prone-aim", "fight:war:2:run")] string fight)
+    {
+        yield return Start("cost of " + fight);
+        if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) { Assert.Ignore("No graphics device on this machine."); yield break; }
+        GameMain g = GameMain.Instance; g.Pose(fight); yield return Live(1.5f);
+        Func<float> cost = () => { float a, b; UnityEngine.Object.Destroy(Draw(out a)); UnityEngine.Object.Destroy(Draw(out b)); return Mathf.Min(a, b); };
+        string text = "Cost of " + fight + ": all " + cost().ToString("0.00") + " s";
+        Light fill = null; foreach (Light l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.name == "Fill light") fill = l;
+        if (fill != null) { fill.renderMode = LightRenderMode.ForcePixel; text += ", second light as a full one " + cost().ToString("0.00"); fill.renderMode = LightRenderMode.ForceVertex; }
+        ShadowQuality shadows = QualitySettings.shadows; QualitySettings.shadows = ShadowQuality.Disable; text += ", without shadows " + cost().ToString("0.00"); QualitySettings.shadows = shadows;
+        AnisotropicFiltering sharp = QualitySettings.anisotropicFiltering; QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable; text += ", simple textures " + cost().ToString("0.00"); QualitySettings.anisotropicFiltering = sharp;
+        foreach (string part in new[] { "Particles", "Map " })
+        {
+            var off = new List<Renderer>(); foreach (Renderer r in UnityEngine.Object.FindObjectsByType<Renderer>(FindObjectsSortMode.None)) if (r.enabled && r.transform.root.name.StartsWith(part)) { r.enabled = false; off.Add(r); }
+            text += ", without " + part.Trim().ToLowerInvariant() + " " + cost().ToString("0.00"); foreach (Renderer r in off) if (r != null) r.enabled = true;
+        }
+        g.Interface.Canvas.enabled = false; text += ", without interface " + cost().ToString("0.00"); g.Interface.Canvas.enabled = true;
+        Tell(text);
+    }
+
     // Finds the usual accidents: nothing drawn, broken shaders (pink), no light, too much light. The numbers go into the report.
-    static void Judge(string name, Color32[] px)
+    static void Judge(string name, Color32[] px, float took)
     {
         int n = 0, different = 0, pink = 0, black = 0, white = 0; var sum = new Vector3[3]; var count = new int[3];
         for (int i = 0; i < px.Length; i += 7)
@@ -109,7 +144,7 @@ public class ScreenTests
             if (c.r > 250 && c.g > 250 && c.b > 250) white++;
         }
         Func<int, string> tone = p => { Vector3 v = sum[p] / Mathf.Max(1, count[p]); return (int)v.x + " " + (int)v.y + " " + (int)v.z; };
-        File.AppendAllText(Path.Combine(Folder, "looks.txt"), name + ": top " + tone(2) + ", middle " + tone(1) + ", bottom " + tone(0) + ", black " + 100 * black / n + "%, white " + 100 * white / n + "%, pink " + pink + "\n");
+        Tell(name + ": top " + tone(2) + ", middle " + tone(1) + ", bottom " + tone(0) + ", black " + 100 * black / n + "%, white " + 100 * white / n + "%, pink " + pink + ", drawn in " + took.ToString("0.00") + " s after " + (int)Time.realtimeSinceStartup + " s");
         Assert.Greater(different, n / 20, name + " is empty");
         Assert.Less(pink, n / 500, name + " has pink places: a shader does not work");
         Assert.Less(black, n * 6 / 10, name + " is nearly black");
@@ -120,17 +155,18 @@ public class ScreenTests
     [UnityTest]
     public IEnumerator Ten_against_ten_is_light()
     {
-        yield return Start();
-        GameMain.Instance.Pose("fight:war:2:run");
-        for (int i = 0; i < 30; i++) yield return null;
-        using (ProfilerRecorder garbage = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame", 60), code = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "BehaviourUpdate", 60),
-            calls = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count", 60), passes = ProfilerRecorder.StartNew(ProfilerCategory.Render, "SetPass Calls Count", 60), corners = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count", 60))
+        yield return Start("ten against ten");
+        GameMain g = GameMain.Instance; g.Pose("fight:war:2:run"); yield return Live(1); g.Cam.enabled = false; string text;
+        using (ProfilerRecorder garbage = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame", 60), code = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "BehaviourUpdate", 60))
         {
             for (int i = 0; i < 60; i++) yield return null;
-            string text = "10v10, per frame: " + Middle(garbage) / 1024 + " KB garbage, " + (Middle(code) / 1000000.0).ToString("0.0") + " ms game code, " + Middle(calls) + " draw calls, " + Middle(passes) + " material changes, " + Middle(corners) / 1000 + " thousand triangles";
-            Debug.Log(text); Directory.CreateDirectory(Folder); File.AppendAllText(Path.Combine(Folder, "looks.txt"), text + "\n");
-            Assert.Less(Middle(garbage), 64 * 1024, text);
-            Assert.Less(Middle(corners), 900000, text);
+            text = "10v10, per frame: " + Middle(garbage) / 1024 + " KB garbage, " + (Middle(code) / 1000000.0).ToString("0.0") + " ms game code"; Assert.Less(Middle(garbage), 64 * 1024, text);
+        }
+        g.Cam.enabled = true;
+        using (ProfilerRecorder calls = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count", 6), passes = ProfilerRecorder.StartNew(ProfilerCategory.Render, "SetPass Calls Count", 6), corners = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count", 6))
+        {
+            for (int i = 0; i < 6; i++) yield return null;
+            text += ", " + Middle(calls) + " draw calls, " + Middle(passes) + " material changes, " + Middle(corners) / 1000 + " thousand triangles"; Tell(text); Assert.Less(Middle(corners), 900000, text);
         }
     }
     static long Middle(ProfilerRecorder r)

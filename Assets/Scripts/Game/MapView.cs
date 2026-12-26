@@ -58,7 +58,7 @@ namespace RuneTrap
         public MapView()
         {
             sun = new GameObject("Sun").AddComponent<Light>(); sun.type = LightType.Directional; sun.shadows = LightShadows.Soft; sun.shadowStrength = 0.86f;
-            fill = new GameObject("Fill light").AddComponent<Light>(); fill.type = LightType.Directional; fill.shadows = LightShadows.None;
+            fill = new GameObject("Fill light").AddComponent<Light>(); fill.type = LightType.Directional; fill.shadows = LightShadows.None; fill.renderMode = LightRenderMode.ForceVertex;      // goes into the sky light; as a full light it would draw everything twice
             Object.DontDestroyOnLoad(sun.gameObject); Object.DontDestroyOnLoad(fill.gameObject);
         }
 

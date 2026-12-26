@@ -144,6 +144,7 @@ namespace RuneTrap
         public void Draw(float dt)
         {
             flashLeft -= dt; if (flashLeft <= 0 && flash.intensity > 0) flash.intensity = Mathf.MoveTowards(flash.intensity, 0, dt * 60);
+            flash.enabled = flash.intensity > 0 && Settings.Quality >= Settings.Level.High;        // this light draws all it touches once more, too much for weak phones
             for (int i = marks.Count - 1; i >= 0; i--)
             {
                 Mark m = marks[i]; m.Left -= dt;

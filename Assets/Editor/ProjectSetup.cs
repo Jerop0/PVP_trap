@@ -22,7 +22,7 @@ public class PictureRules : AssetPostprocessor
         t.alphaIsTransparency = !world && !model;
         t.wrapMode = world ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
         t.filterMode = FilterMode.Trilinear;
-        t.anisoLevel = world ? 6 : model ? 2 : 1;
+        t.anisoLevel = world ? 4 : model ? 2 : 1;
         t.maxTextureSize = 2048;
         t.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = 2048, format = world || model ? TextureImporterFormat.ASTC_6x6 : TextureImporterFormat.ASTC_5x5 });
     }

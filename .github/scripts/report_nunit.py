@@ -10,6 +10,8 @@ esc = lambda t: (t or "").strip().replace("%", "%25").replace("\r", "").replace(
 files = glob.glob(folder + "/**/*.xml", recursive=True)
 if not files:
     print("::error title=PlayMode::Unity wrote no test report, so the tests did not finish")
+    if os.path.isfile(os.path.join(pictures, "last.txt")):
+        print(f"::error title=Last test::{esc(open(os.path.join(pictures, 'last.txt')).read())}")
     # The useful lines of the editor log. Nothing about accounts or licences.
     wanted = re.compile(r"error|exception|assert|fail|InitTestScene|Screenshots|crash|abort|graphics|renderer", re.I)
     private = re.compile(r"@|licen|serial|password|token|username", re.I)
@@ -37,4 +39,4 @@ looks = os.path.join(pictures, "looks.txt")
 if os.path.isfile(looks):
     lines = open(looks).read().splitlines()
     for i in range(0, len(lines), 12):
-        print(f"::notice title=Colours of the pictures and cost of a frame::{esc(chr(10).join(lines[i:i + 12]))}")
+        print(f"::notice title=Pictures and their cost::{esc(chr(10).join(lines[i:i + 12]))}")
