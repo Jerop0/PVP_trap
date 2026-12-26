@@ -66,12 +66,12 @@ public class Admin(Db db, Hub hub, Seasons seasons, Shop shop, IConfiguration co
             memoryMb = Environment.WorkingSet / 1048576, accounts = await db.Value("select count(*) from accounts", 0L), activeToday = await db.Value("select count(*) from accounts where last_seen_at > now() - interval '1 day'", 0L),
             season = await seasons.Current(), config = await db.All("select key, value from game_config order by key", r => new { key = r.GetString(0), value = r.GetString(1) })
         });
-        view.MapGet("/players", async (string? search, int? vocation, int? page) => await db.All("""
-            select a.id, coalesce(c.name, '(no hero)'), coalesce(c.vocation, -1), coalesce(p.level, 0), a.created_at, a.last_seen_at, a.banned_until, w.runes
+        view.MapGet("/players", async (string? search, int? page) => await db.All("""
+            select a.id, coalesce(c.name, '(no name)'), coalesce(c.man, 4)::int, coalesce(p.level, 0), a.created_at, a.last_seen_at, a.banned_until, w.runes
             from accounts a left join characters c on c.account_id = a.id left join character_progress p on p.character_id = c.id left join currencies w on w.account_id = a.id
-            where ($1 = '' or c.name ilike '%' || $1 || '%' or a.id::text = $1) and ($2 < 0 or c.vocation = $2) order by a.last_seen_at desc limit $3 offset $4
-            """, r => new { id = r.GetGuid(0), name = r.GetString(1), vocation = r.GetInt32(2), level = r.GetInt32(3), created = r.GetDateTime(4), seen = r.GetDateTime(5), bannedUntil = r.IsDBNull(6) ? (DateTime?)null : r.GetDateTime(6), runes = r.IsDBNull(7) ? 0 : r.GetInt32(7) },
-            search ?? "", vocation ?? -1, Page, Page * Math.Max(0, page ?? 0)));
+            where ($1 = '' or c.name ilike '%' || $1 || '%' or a.id::text = $1) order by a.last_seen_at desc limit $2 offset $3
+            """, r => new { id = r.GetGuid(0), name = r.GetString(1), man = Men.Get(r.GetInt32(2)) is { } m ? m.Name : "", level = r.GetInt32(3), created = r.GetDateTime(4), seen = r.GetDateTime(5), bannedUntil = r.IsDBNull(6) ? (DateTime?)null : r.GetDateTime(6), runes = r.IsDBNull(7) ? 0 : r.GetInt32(7) },
+            search ?? "", Page, Page * Math.Max(0, page ?? 0)));
         view.MapGet("/players/{id:guid}", async (Guid id) => new
         {
             save = await db.One("select p.level, p.xp, p.gold, p.revision, p.updated_at from character_progress p join characters c on c.id = p.character_id where c.account_id = $1", r => new { level = r.GetInt32(0), xp = r.GetInt32(1), gold = r.GetInt64(2), revision = r.GetInt64(3), updated = r.GetDateTime(4) }, id),
@@ -79,14 +79,15 @@ public class Admin(Db db, Hub hub, Seasons seasons, Shop shop, IConfiguration co
             purchases = await shop.History(id), matches = await MatchBook.History(db, id)
         });
         view.MapGet("/matches", async (string? mode, int? page) => await db.All("""
-            select m.id, m.mode, m.finished_at, m.reason || case when m.friends then ', friends' when m.rated then ', rated' else '' end || case when m.bots > 0 then ', ' || m.bots || ' bots' else '' end,
+            select m.id, m.mode, m.finished_at, m.map || ', ' || m.reason || case when m.friends then ', friends' when m.rated then ', rated' else '' end,
                 string_agg(coalesce(c.name, '?') || ' (' || r.score || ', ' || r.rating_change || ', ' || r.kills || '/' || r.deaths || ')', ' - ' order by p.seat)
             from matches m join match_participants p on p.match_id = m.id join match_results r on r.match_id = m.id and r.seat = p.seat left join characters c on c.account_id = p.account_id
             where ($1 = '' or m.mode = $1) group by m.id order by m.finished_at desc limit $2 offset $3
             """, r => new { id = r.GetGuid(0), mode = r.GetString(1), at = r.GetDateTime(2), reason = r.GetString(3), players = r.GetString(4) }, mode ?? "", Page, Page * Math.Max(0, page ?? 0)));
-        view.MapGet("/rankings/{category}", (string category, int? vocation) => seasons.Rankings(Guid.Empty, category, vocation ?? -1));
-        view.MapGet("/seasons", async () => await db.All("select id, name, starts_at, ends_at, target, contribution, state, coalesce(outcome, '') from seasons order by id desc",
-            r => new { id = r.GetInt32(0), name = r.GetString(1), starts = r.GetDateTime(2), ends = r.GetDateTime(3), target = r.GetInt64(4), contribution = r.GetInt64(5), state = r.GetString(6), outcome = r.GetString(7) }));
+        view.MapGet("/rankings/{period}/{mode}", (string period, string mode) => seasons.Rankings(Guid.Empty, period, mode, DateTime.UtcNow));
+        view.MapGet("/events", () => Seasons.Calendar(DateTime.UtcNow));
+        view.MapGet("/seasons", async () => await db.All("select s.id, s.name, s.starts_at, s.ends_at, s.state, (select count(distinct account_id) from pvp_ratings r where r.season_id = s.id and r.wins + r.losses + r.draws > 0) from seasons s order by s.id desc",
+            r => new { id = r.GetInt32(0), name = r.GetString(1), starts = r.GetDateTime(2), ends = r.GetDateTime(3), state = r.GetString(4), players = r.GetInt64(5) }));
         view.MapGet("/products", async () => await db.All("select s.sku, s.title, s.runes, s.enabled, count(p.id) filter (where p.state = 'granted'), count(p.id) filter (where p.state = 'refunded') from shop_products s left join purchases p on p.sku = s.sku group by s.sku order by s.sort",
             r => new { sku = r.GetString(0), title = r.GetString(1), runes = r.GetInt32(2), enabled = r.GetBoolean(3), sold = r.GetInt64(4), refunded = r.GetInt64(5) }));
         view.MapGet("/purchases", async (string? state, int? page) => await db.All("select p.id, coalesce(c.name, '?'), p.sku, p.state, coalesce(p.order_id, ''), p.created_at from purchases p left join characters c on c.account_id = p.account_id where ($1 = '' or p.state = $1) order by p.created_at desc limit $2 offset $3",
@@ -99,10 +100,10 @@ public class Admin(Db db, Hub hub, Seasons seasons, Shop shop, IConfiguration co
         });
         view.MapGet("/rules", () => new
         {
-            heroes = Classes.All.Select(c => new { name = c.Name, hp = c.Hp, damage = c.AttackDamage, speed = c.Speed, spells = c.Abilities.Append(c.Ultimate).Select(a => new { name = a.Name, power = a.Power, cooldown = a.Cooldown, mana = a.Mana }) }),
-            monsters = Units.All.Where(u => u.Monster).Select(c => new { name = c.Name, boss = c.Boss, hp = c.Hp, damage = c.AttackDamage, speed = c.Speed, spells = c.Abilities.Select(a => new { name = c.Name + "/" + a.Name, power = a.Power, cooldown = a.Cooldown, mana = a.Mana }) }),
-            items = Items.All.Select(i => new { name = i.Name, slot = i.Slot.ToString(), rarity = i.Rarity.ToString(), level = i.Level, price = i.Price }),
-            missions = Missions.All.Select(m => new { name = m.Name, objective = m.Objective.ToString(), level = m.Level, gold = m.Gold, xp = m.Xp })
+            weapons = Weapons.All.Select(w => new { key = w.Key, name = w.Name, type = w.Type, damage = w.Damage, rate = w.Rate, magazine = w.Magazine, reload = w.Reload, range = w.Full, price = w.Price, level = w.Level }),
+            skills = Men.Skills.Select(k => new { key = k.Id.ToString(), name = k.Name, wait = k.Wait, time = k.Time }),
+            soldiers = Men.All.Select(m => new { name = m.Name, skill = m.Skill.ToString(), price = m.Price, level = m.Level }),
+            modes = Modes.All.Select(m => new { key = m.Key, name = m.Name, size = m.Short, goal = m.Goal, seconds = m.Seconds, maps = string.Join(", ", m.Maps.Select(i => Maps.Get(i).Name)) })
         });
         view.MapGet("/logs", async (string? search, int? page) => await db.All("select admin, action, target, old_value, new_value, reason, created_at from administrative_logs where ($1 = '' or target ilike '%' || $1 || '%' or admin = $1 or action ilike '%' || $1 || '%') order by id desc limit $2 offset $3",
             r => new { admin = r.GetString(0), action = r.GetString(1), target = r.GetString(2), before = r.GetString(3), after = r.GetString(4), reason = r.GetString(5), at = r.GetDateTime(6) }, search ?? "", Page, Page * Math.Max(0, page ?? 0)));
@@ -123,7 +124,7 @@ public class Admin(Db db, Hub hub, Seasons seasons, Shop shop, IConfiguration co
         support.MapPost("/players/{id:guid}/rename", async (HttpContext h, Guid id, ChangeBody b) => await db.Tx(async q =>
         {
             string why = Why(b.Reason), before = await q.Value("select name from characters where account_id = $1 for update", "", id), name = (b.Value ?? "").Trim();
-            if (before == "" || name.Length is < 3 or > 16) throw new ApiError(400, "bad_value", "Unknown hero or bad name.");
+            if (before == "" || name.Length is < 3 or > 16) throw new ApiError(400, "bad_value", "Unknown player or bad name.");
             await q.Exec("update characters set name = $2 where account_id = $1", id, name);
             await Note(q, Me(h), "rename", id.ToString(), before, name, why);
             return new { ok = true };
@@ -155,7 +156,7 @@ public class Admin(Db db, Hub hub, Seasons seasons, Shop shop, IConfiguration co
             bool balance = key.StartsWith("balance.", StringComparison.Ordinal);
             if (balance)
             {
-                if (!RuneTrap.Core.Balance.Known(key[8..])) throw new ApiError(404, "unknown", "There is no such number. Example: balance.Fireball.power");
+                if (!RuneTrap.Core.Balance.Known(key[8..])) throw new ApiError(404, "unknown", "There is no such number. Example: balance.ak47.damage");
                 if (value != "" && (!float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float f) || f is < 0.25f or > 4f)) throw new ApiError(400, "bad_value", "Use a multiplier between 0.25 and 4.");
             }
             else if (key == "maintenance") { if (value is not ("true" or "false")) throw new ApiError(400, "bad_value", "Use true or false."); }
@@ -179,15 +180,6 @@ public class Admin(Db db, Hub hub, Seasons seasons, Shop shop, IConfiguration co
             await Note(q, Me(h), "product", sku, !on, on, why);
             return new { ok = true };
         }));
-        manage.MapPost("/invasion", async (HttpContext h, ChangeBody b) => await db.Tx(async q =>
-        {
-            string why = Why(b.Reason);
-            if (!long.TryParse(b.Value, out long points) || Math.Abs(points) > 1_000_000) throw new ApiError(400, "bad_value", "Write how many points to add or remove.");
-            long after = await q.Value("update seasons set contribution = greatest(0, contribution + $1) where state = 'active' returning contribution", -1L, points);
-            await Note(q, Me(h), "invasion", "season", after - points, after, why);
-            return new { contribution = after };
-        }));
-
         // ---------------- dangerous things ----------------
         var own = Group(Owner);
         own.MapPost("/purchases/{id:guid}/refund", async (HttpContext h, Guid id, ChangeBody b) =>

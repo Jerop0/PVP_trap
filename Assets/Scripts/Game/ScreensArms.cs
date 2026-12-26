@@ -226,7 +226,7 @@ namespace RuneTrap
             }
             else
             {
-                bool open = game.Store.Ready; List<Js> packs = Net.Shop["products"].List;
+                bool open = game.Store.Ready; List<Js> packs = Net.Shop["packs"].List;
                 foreach (Js p in packs) { string sku = p["sku"].Str, price = open ? game.Store.Price(sku) : ""; RectTransform q = card(false, () => { if (open) game.Store.Buy(sku); else Toast("Buying runes is not open yet."); }); Ui.Fill(Ui.Image(q, Art.Glow, new Color(0.3f, 0.7f, 1, 0.3f)), 6, 4, 6, 44); Ui.At(Ui.Icon(q, "rune", Ui.Mana), 0.5f, 1, 0, 26, 92, 92); Ui.At(Ui.Title(q, Num(p["runes"].Num) + " runes", 28, Color.white), 0, 0, 14, -10, cw * 0.6f, 36); Ui.At(Ui.Label(q, price != "" ? price : "Soon", 19, Ui.Gold, TextAnchor.MiddleRight, true), 1, 0, -12, -12, 110, 30); }
                 Text note = Ui.Put(Ui.Label(c, open ? "Runes buy looks only. Nobody can buy strength." : "Buying runes is not open yet. You also win runes in the weekly and monthly ranking.", 19, Ui.Dim, TextAnchor.UpperLeft), 4, Mathf.Ceil(packs.Count / (float)cols) * (ch + 12) + 6, w - 20, 60); note.name = "Note"; if (game.Store.Message != "") note.text += "\n" + game.Store.Message;
             }

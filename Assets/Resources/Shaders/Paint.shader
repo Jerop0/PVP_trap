@@ -24,22 +24,23 @@ Shader "RuneTrap/Paint"
         Tags { "RenderType"="Opaque" }
         LOD 200
         CGPROGRAM
-        #pragma surface surf BlinnPhong addshadow vertex:vert
+        #pragma surface surf BlinnPhong addshadow vertex:vert nolightmap nodynlightmap nodirlightmap
         #pragma target 3.0
         sampler2D _MainTex, _Noise;
         fixed4 _Color, _A, _B, _C, _Flash;
         half _Style, _Own, _Scale, _Low, _High, _Gloss, _Ghost;
-        struct Input { float2 uv_MainTex; float3 viewDir; float3 place; float4 screenPos; };
+        // A phone passes at most ten values from the corners to the points, so only what is really needed is in here.
+        struct Input { float2 uv_MainTex; float3 place; float3 worldPos; };
 
         void vert (inout appdata_full v, out Input o) { UNITY_INITIALIZE_OUTPUT(Input, o); o.place = v.vertex.xyz; }
 
         void surf (Input IN, inout SurfaceOutput o)
         {
             // The cloak lets only a few points through, so it needs no sorting.
-            if (_Ghost > 0) { float2 p = floor(IN.screenPos.xy / IN.screenPos.w * _ScreenParams.xy); clip(frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453) - _Ghost); }
+            if (_Ghost > 0) { float3 p = floor(IN.worldPos * 70); clip(frac(sin(dot(p, float3(12.9898, 78.233, 37.719))) * 43758.5453) - _Ghost); }
             fixed4 t = tex2D(_MainTex, IN.uv_MainTex) * _Color;
             half lum = dot(t.rgb, half3(0.3, 0.59, 0.11)), sat = max(t.r, max(t.g, t.b)) - min(t.r, min(t.g, t.b));
-            half rim = 1 - saturate(dot(normalize(IN.viewDir), o.Normal));
+            half rim = 1 - saturate(dot(normalize(_WorldSpaceCameraPos - IN.worldPos), o.Normal));
             half3 c = t.rgb;
             half gloss = _Gloss;
             half3 glow = 0;

@@ -99,19 +99,20 @@ static Guid Me(HttpContext h) => (Guid)h.Items["account"]!;
 
 my.MapGet("/me", async (HttpContext h, Accounts a, Db d) => new
 {
-    accountId = Me(h), hero = await a.Character(Me(h)), purchaseTag = Shop.Tag(Me(h)), runes = await d.Value("select runes from currencies where account_id = $1", 0, Me(h)),
+    accountId = Me(h), player = await a.Find(Me(h)), purchaseTag = Shop.Tag(Me(h)), runes = await d.Value("select runes from currencies where account_id = $1", 0, Me(h)),
     links = await d.All("select provider from account_identities where account_id = $1", r => r.GetString(0), Me(h))
 });
 my.MapPost("/logout", async (HttpContext h, Accounts a) => { await a.Logout(h.Request.Headers.Authorization!); return Results.Ok(new { ok = true }); });
 my.MapPost("/link/google", async (HttpContext h, GoogleBody b, Accounts a) => { await a.LinkGoogle(Me(h), b.IdToken); return new { ok = true }; });
 my.MapPost("/link/password", async (HttpContext h, UserBody b, Accounts a) => { await a.LinkPassword(Me(h), b.User, b.Password); return new { ok = true }; });
 my.MapDelete("/account", async (HttpContext h, Accounts a) => { await a.Delete(Me(h)); return new { ok = true }; });
-my.MapPost("/hero", (HttpContext h, HeroBody b, Accounts a) => a.CreateCharacter(Me(h), b.Name, b.Vocation));
+my.MapPost("/player", (HttpContext h, NameBody b, Accounts a) => a.Name(Me(h), b.Name));
 my.MapGet("/save", (HttpContext h, Accounts a) => a.LoadSave(Me(h)));
 my.MapPut("/save", async (HttpContext h, SaveBody b, Accounts a) => new { revision = await a.StoreSave(Me(h), b.Revision, b.Data) });
 
 my.MapGet("/season", (HttpContext h, Seasons s) => s.Status(Me(h), DateTime.UtcNow));
-my.MapGet("/rankings/{category}", (HttpContext h, string category, int? vocation, Seasons s) => s.Rankings(Me(h), category, vocation ?? -1));
+my.MapGet("/rankings/{period}/{mode}", (HttpContext h, string period, string mode, Seasons s) => s.Rankings(Me(h), period, mode, DateTime.UtcNow));
+my.MapGet("/events", () => Seasons.Calendar(DateTime.UtcNow));
 my.MapGet("/hall", (Seasons s) => s.HallOfFame());
 my.MapGet("/matches", (HttpContext h, Db d) => MatchBook.History(d, Me(h)));
 my.MapPost("/pass/buy", async (HttpContext h, Seasons s) => { await s.BuyPass(Me(h)); return new { ok = true }; });
@@ -129,10 +130,10 @@ app.Map("/v1/play", async (HttpContext h, Accounts a, Hub hub) =>
     if (!h.WebSockets.IsWebSocketRequest) { h.Response.StatusCode = 400; return; }
     Guid? id = await a.Check(h.Request.Headers.Authorization);
     if (id == null) { h.Response.StatusCode = 401; return; }
-    Hero? hero = await a.Character(id.Value);
-    if (hero == null) { h.Response.StatusCode = 409; return; }
+    Player? player = await a.Find(id.Value);
+    if (player == null) { h.Response.StatusCode = 409; return; }
     using var socket = await h.WebSockets.AcceptWebSocketAsync();
-    await hub.Serve(socket, id.Value, hero, h.Request.Query["mode"].ToString(), h.Request.Query["arg"].ToString(), h.RequestAborted);
+    await hub.Serve(socket, id.Value, player, h.Request.Query["mode"].ToString(), h.Request.Query["arg"].ToString(), h.RequestAborted);
 });
 
 app.Services.GetRequiredService<Admin>().Map(app);
@@ -141,7 +142,7 @@ app.Run();
 record GuestBody(string? Id, string? Secret);
 record UserBody(string? User, string? Password);
 record GoogleBody(string? IdToken);
-record HeroBody(string? Name, int Vocation);
+record NameBody(string? Name);
 record SaveBody(long Revision, Dictionary<string, int>? Data);
 record ClaimBody(int Tier, bool Premium);
 record IdsBody(long[]? Ids);
@@ -159,13 +160,6 @@ static class Catalogue
         {
             foreach (Cosmetic c in Cosmetics.All)
                 await q.Exec("insert into cosmetics values ($1, $2, $3, $4, $5) on conflict (id) do update set kind = excluded.kind, name = excluded.name, gold = excluded.gold, runes = excluded.runes", (short)c.Id, c.Kind.ToString(), c.Name, c.Gold, c.Runes);
-            for (int i = 0; i < Achievement.All.Length; i++)
-                await q.Exec("insert into achievements values ($1, $2, $3, $4) on conflict (id) do update set name = excluded.name, stat = excluded.stat, need = excluded.need", (short)i, Achievement.All[i].Name, (short)Achievement.All[i].Stat, Achievement.All[i].Need);
-            async Task Add(string id, string name, string kind) => await q.Exec("insert into missions(id, name, kind) values ($1, $2, $3) on conflict (id) do update set name = excluded.name", id, name, kind);
-            for (int i = 0; i < Missions.All.Length; i++) await Add("campaign." + i, Missions.All[i].Name, "campaign");
-            for (int i = 0; i < Season.Trials.Length; i++) await Add("trial." + i, Season.Trials[i].Name, "trial");
-            await Add("defense", Season.Defense.Name, "defense");
-            await Add("hunt", "Weekly boss hunt", "hunt");
             return 0;
         });
         RuneTrap.Core.Balance.Apply(await Balance(db));

@@ -183,7 +183,7 @@ namespace RuneTrap
             ServerMatch s = Server; s.Poll();
             if (Server != s) return;
             if (s.NewFight) { s.NewFight = false; BeginGuest(s.Guest); }
-            if (s.State == ServerMatch.Stage.Done && state == State.Fight && guest != null) { over += Time.unscaledDeltaTime; if (over > 2.5f || !guest.Info.Mode.TwoSides && over > 2.5f) FinishServer(s); }
+            if (s.State == ServerMatch.Stage.Done && state == State.Fight && guest != null) { over += Time.unscaledDeltaTime; if (over > 2.5f || s.Result["left"].Bool) FinishServer(s); }       // a moment to see the end
             else if (s.State == ServerMatch.Stage.Failed) { string why = s.Error; bool here = Screens.Now == Page.Waiting || state == State.Fight && guest != null; StopNet(); if (here) { ToPages(Page.Play); Screens.Tell("Connection", why); } else Screens.Toast(why); }
         }
 

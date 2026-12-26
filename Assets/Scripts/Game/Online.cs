@@ -259,7 +259,9 @@ namespace RuneTrap
                 {
                     string kind = x["kind"].Str; int n = x["amount"].Int; string what;
                     if (kind == "Gold") { Profile.Gold += n; what = n + " " + RuneTrap.Words.T("gold"); }
-                    else if (kind == "Boost") { Profile.XpBoost += n; what = n + "x " + RuneTrap.Words.T("double XP"); }
+                    else if (kind == "Runes") what = n + " " + RuneTrap.Words.T("runes");       // already in the account
+                    else if (kind == "Xp") { Profile.XpBoost += n; what = n + "x " + RuneTrap.Words.T("double XP"); }
+                    else if (kind == "Coins") { Profile.GoldBoost += n; what = n + "x " + RuneTrap.Words.T("double gold"); }
                     else if (kind == "Cosmetic" && Cosmetics.Get(n) != null) { Profile.Owned.Add(n); what = RuneTrap.Words.T(Cosmetics.Get(n).Name); }
                     else continue;
                     text.Append(text.Length > 0 ? ", " : "").Append(what);

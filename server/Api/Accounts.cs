@@ -50,7 +50,7 @@ public class GoogleLogin(IConfiguration config) : IGoogleLogin
 }
 
 public record Session(string Token, Guid AccountId, bool Created);
-public record Hero(Guid Id, string Name, int Vocation);
+public record Player(Guid Id, string Name, int Man);
 
 public class Accounts(Db db, IGoogleLogin google)
 {
@@ -179,69 +179,57 @@ public class Accounts(Db db, IGoogleLogin google)
     // Google Play asks for a way to delete an account from inside the app. Purchases stay, without a name, for the books.
     public Task Delete(Guid account) => db.Exec("delete from accounts where id = $1", account);
 
-    // ---------------- hero and cloud save ----------------
+    // ---------------- player and cloud save ----------------
 
-    public Task<Hero?> Character(Guid account) => db.One<Hero>("select id, name, vocation from characters where account_id = $1", r => new Hero(r.GetGuid(0), r.GetString(1), r.GetInt16(2)), account);
+    public Task<Player?> Find(Guid account) => db.One<Player>("select id, name, man from characters where account_id = $1", r => new Player(r.GetGuid(0), r.GetString(1), r.GetInt16(2)), account);
 
-    public async Task<Hero> CreateCharacter(Guid account, string? name, int vocation)
+    // Chooses the name, or another one later.
+    public async Task<Player> Name(Guid account, string? name)
     {
         string n = (name ?? "").Trim();
-        if (!Regex.IsMatch(n, @"^[\p{L}0-9 _-]{3,16}$")) throw new ApiError(400, "bad_name", "A hero name has 3 to 16 letters or numbers.");
-        if (vocation is < 0 or > 3) throw new ApiError(400, "bad_vocation", "Unknown vocation.");
+        if (!Regex.IsMatch(n, @"^[\p{L}0-9 _-]{3,16}$")) throw new ApiError(400, "bad_name", "A name has 3 to 16 letters or numbers.");
         try
         {
             return await db.Tx(async q =>
             {
-                Guid id = await q.Value("insert into characters(account_id, name, vocation) values ($1, $2, $3) returning id", Guid.Empty, account, n, (short)vocation);
-                await q.Exec("insert into character_progress(character_id) values ($1)", id);
-                return new Hero(id, n, vocation);
+                Guid id = await q.Value("update characters set name = $2 where account_id = $1 returning id", Guid.Empty, account, n);
+                if (id == Guid.Empty)
+                {
+                    id = await q.Value("insert into characters(account_id, name) values ($1, $2) returning id", Guid.Empty, account, n);
+                    await q.Exec("insert into character_progress(character_id) values ($1)", id);
+                }
+                return new Player(id, n, await q.Value("select man from characters where id = $1", (short)Men.Starter, id));
             });
         }
-        catch (Npgsql.PostgresException e) when (e.SqlState == "23505")
-        {
-            if (e.ConstraintName == "characters_name") throw new ApiError(409, "name_taken", "This name is taken.");
-            throw new ApiError(409, "has_hero", "This account already has a hero. The vocation is permanent.");
-        }
+        catch (Npgsql.PostgresException e) when (e.SqlState == "23505") { throw new ApiError(409, "name_taken", "This name is taken."); }
     }
 
     public async Task<object> LoadSave(Guid account)
     {
         var row = await db.One("select p.revision, p.save::text from character_progress p join characters c on c.id = p.character_id where c.account_id = $1", r => new { Revision = r.GetInt64(0), Save = r.GetString(1) }, account)
-            ?? throw new ApiError(404, "no_hero", "Create a hero first.");
+            ?? throw new ApiError(404, "no_player", "Choose a name first.");
         return new { revision = row.Revision, data = JsonSerializer.Deserialize<Dictionary<string, int>>(row.Save) };
     }
 
-    // The save must be readable by the game rules and belong to the same vocation. The normal tables are filled from it.
+    // The save must be readable by the game rules. What the dashboard and the rankings need is copied into tables.
     public async Task<long> StoreSave(Guid account, long revision, Dictionary<string, int>? data)
     {
         if (data == null || data.Count > 1500 || data.Keys.Any(k => k.Length > 24)) throw new ApiError(400, "bad_save", "This save cannot be read.");
-        Hero hero = await Character(account) ?? throw new ApiError(404, "no_hero", "Create a hero first.");
+        Player player = await Find(account) ?? throw new ApiError(404, "no_player", "Choose a name first.");
         var p = new Profile();
         p.Load((k, d) => data.TryGetValue(k, out int v) ? v : d);
-        if (p.Vocation != hero.Vocation) throw new ApiError(409, "other_vocation", "This save belongs to another vocation.");
         var clean = new Dictionary<string, int>();
         p.Save((k, v) => clean[k] = v);
-
         return await db.Tx(async q =>
         {
             long next = await q.Value("""
                 update character_progress set revision = revision + 1, level = $3, xp = $4, gold = $5, save = $6::jsonb, updated_at = now()
                 where character_id = $1 and revision = $2 returning revision
-                """, -1L, hero.Id, revision, p.Hero.Level, p.Hero.Xp, (long)p.Gold, JsonSerializer.Serialize(clean));
-            if (next < 0) throw new ApiError(409, "save_conflict", "The cloud has a newer save.");
-
-            foreach (string t in new[] { "equipment", "inventories", "character_skills", "character_loadouts", "character_stats", "character_guns" }) await q.Exec($"delete from {t} where character_id = $1", hero.Id);
-            for (int i = 0; i < p.Bag.Count; i++) await q.Exec("insert into inventories values ($1, $2, $3, $4)", hero.Id, (short)i, (short)p.Bag[i].Def, (short)p.Bag[i].Plus);
-            for (int s = 0; s < Items.Slots; s++) if (p.Worn[s] > 0) await q.Exec("insert into equipment values ($1, $2, $3)", hero.Id, (short)s, (short)(p.Worn[s] - 1));
-            for (int a = 0; a < 7; a++) await q.Exec("insert into character_skills values ($1, $2, $3)", hero.Id, (short)a, (short)p.Ranks[a]);
-            await q.Exec("insert into character_loadouts values ($1, 'missions', $2, $3, $4, $5, $6, $7)", hero.Id, (short)p.Loadout.A, (short)p.Loadout.B, (short)p.Loadout.C, (short)p.Loadout.Passive, (short)p.Loadout.Gun, (short)p.Loadout.Side);
-            await q.Exec("insert into character_loadouts values ($1, 'arena', $2, $3, $4, $5, $6, $7)", hero.Id, (short)p.Arena.A, (short)p.Arena.B, (short)p.Arena.C, (short)p.Arena.Passive, (short)p.Arena.Gun, (short)p.Arena.Side);
-            foreach (GunDef g in Guns.All) if (p.OwnsGun(g.Id)) await q.Exec("insert into character_guns values ($1, $2, $3)", hero.Id, (short)g.Id, (short)p.GunRank(g.Id));
-            for (int s = 0; s < p.Stats.Length; s++) await q.Exec("insert into character_stats values ($1, $2, $3)", hero.Id, (short)s, (long)p.Stats[s]);
-            for (int m = 0; m < p.Stars.Length; m++)
-                if (p.Stars[m] > 0) await q.Exec("insert into mission_progress values ($1, $2, $3) on conflict (character_id, mission_id) do update set stars = mission_progress.stars | excluded.stars", hero.Id, "campaign." + m, (short)p.Stars[m]);
-            for (int a = 0; a < Achievement.All.Length; a++)
-                if ((p.Claimed & (1 << a)) != 0) await q.Exec("insert into player_achievements(character_id, achievement_id) values ($1, $2) on conflict do nothing", hero.Id, (short)a);
+                """, -1L, player.Id, revision, p.Level, p.Xp, (long)p.Gold, JsonSerializer.Serialize(clean));
+            if (next < 0) throw new ApiError(409, "save_conflict", "The server has a newer save.");
+            await q.Exec("update characters set man = $2 where id = $1", player.Id, (short)p.Man);
+            await q.Exec("delete from character_stats where character_id = $1", player.Id);
+            for (int s = 0; s < p.Stats.Length; s++) if (p.Stats[s] > 0) await q.Exec("insert into character_stats values ($1, $2, $3)", player.Id, (short)s, (long)p.Stats[s]);
             return next;
         });
     }

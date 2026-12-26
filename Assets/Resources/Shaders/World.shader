@@ -7,7 +7,7 @@ Shader "RuneTrap/World"
         Tags { "RenderType"="Opaque" }
         LOD 150
         CGPROGRAM
-        #pragma surface surf Lambert addshadow
+        #pragma surface surf Lambert addshadow nolightmap nodynlightmap nodirlightmap
         #pragma target 3.0
         sampler2D _MainTex;
         fixed4 _Color;
