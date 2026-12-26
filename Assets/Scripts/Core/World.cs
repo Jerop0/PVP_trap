@@ -36,6 +36,8 @@ namespace RuneTrap.Core
         public static float Toward(float a, float b, float step) { return Math.Abs(b - a) <= step ? b : a + Math.Sign(b - a) * step; }
         public static float Wrap(float a) { while (a > Pi) a -= 2 * Pi; while (a < -Pi) a += 2 * Pi; return a; }
         public static float LerpAngle(float a, float b, float t) { return Wrap(a + Wrap(b - a) * t); }
+        // For numbers that begin again at 1.
+        public static float LerpTurn(float a, float b, float t) { float d = b - a; d -= (float)Math.Floor(d + 0.5f); a += d * t; return a - (float)Math.Floor(a); }
         // Two numbers from 0 to 1 that phone and server both work out for the same shot.
         public static uint Mix(uint a, uint b) { uint h = a * 2654435761u ^ (b + 0x9E3779B9u + (a << 6) + (a >> 2)); h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; return h ^ (h >> 16); }
         public static float Unit(uint h) { return (h & 0xFFFFFF) / 16777216f; }

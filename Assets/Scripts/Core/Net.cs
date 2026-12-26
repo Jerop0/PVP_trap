@@ -6,7 +6,7 @@ namespace RuneTrap.Core
 {
     public static class NetConfig
     {
-        public const byte Version = 5;          // raise this when rules or messages change, so old apps do not meet new ones
+        public const byte Version = 6;          // raise this when rules or messages change, so old apps do not meet new ones
     }
 
     public enum Msg : byte

@@ -46,7 +46,7 @@ namespace RuneTrap
             if (!room)
             {
                 RectTransform c = Ui.At(Ui.Box(r, Glass, new Color(1, 0.62f, 0.18f, 0.5f)), 0.5f, 0.5f, 0, -10, 640, 470);
-                spinner = Ui.At(Ui.Icon(c, "scope", Ui.Gold), 0.5f, 1, 0, 34, 120, 120).rectTransform; Ui.At(Ui.Title(c, m.Short + "   " + m.Name.ToUpperInvariant(), 40, Color.white, TextAnchor.MiddleCenter), 0.5f, 1, 0, 168, 600, 50);
+                RectTransform hub = Ui.At(Ui.Rect("Search", c), 0.5f, 1, 0, 34, 120, 120); spinner = Ui.At(Ui.Icon(hub, "scope", Ui.Gold), 0.5f, 0.5f, 0, 0, 120, 120).rectTransform; Ui.At(Ui.Title(c, m.Short + "   " + m.Name.ToUpperInvariant(), 40, Color.white, TextAnchor.MiddleCenter), 0.5f, 1, 0, 168, 600, 50);
                 waitText = Ui.At(Ui.Label(c, "", 23, Ui.Text, TextAnchor.MiddleCenter, true), 0.5f, 1, 0, 226, 600, 34); waitTime = Ui.At(Ui.Label(c, "", 19, Ui.Dim, TextAnchor.UpperCenter), 0.5f, 1, 0, 264, 560, 60);
                 Ui.At(ui.Button(c, "Train while waiting", Ui.Style.Normal, () => game.StartTraining(-1, true), "target", 21), 0, 0, 34, -34, 290, 66); Ui.At(ui.Button(c, "Cancel", Ui.Style.Quiet, () => { game.CancelSearch(); Open(Page.Play); }, "cross", 21), 1, 0, -34, -34, 260, 66);
                 TickWaiting(); return;

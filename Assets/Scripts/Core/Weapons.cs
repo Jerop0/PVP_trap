@@ -13,7 +13,7 @@ namespace RuneTrap.Core
         public string Key, Name, Text;
         public Kind Kind;
         public Fire Mode;
-        public float Damage, Head = 2.4f, Limb = 0.8f;
+        public float Damage, Head = 2.4f, Limb = 0.8f;         // Limb: legs. Arms count like the chest, because they hold the gun in front of it.
         public float Rate;                          // shots per second
         public int Magazine, Spare, Pellets = 1, Burst = 3;
         public float Reload, Draw = 0.5f;

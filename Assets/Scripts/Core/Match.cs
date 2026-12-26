@@ -174,6 +174,10 @@ namespace RuneTrap.Core
                 case MatchInfo.Stage.Pause: if (Info.Wait <= 0) NextRound(); break;
                 case MatchInfo.Stage.Play: Play(); break;
             }
+            // Nobody left on the other side: a short moment for somebody to come, then it is over. In a duel nobody can come.
+            bool lonely = Mode.TwoSides ? People(0) == 0 || People(1) == 0 : Present < 2;
+            alone = lonely ? alone + Fight.Tick : 0;
+            if (alone > (Mode.Rule == Rule.Rounds ? 1 : 10)) End(Mode.TwoSides ? People(0) > 0 ? 0 : People(1) > 0 ? 1 : -1 : Best());
         }
 
         void Play()
@@ -190,10 +194,6 @@ namespace RuneTrap.Core
             {
                 if (Info.Score[0] >= Mode.Goal || Info.Score[1] >= Mode.Goal || Info.Clock <= 0) End(Best());
             }
-            // Nobody left on the other side: a short moment for somebody to come back, then it is over.
-            bool lonely = Mode.TwoSides ? People(0) == 0 || People(1) == 0 : Present < 2;
-            alone = lonely ? alone + Fight.Tick : 0;
-            if (alone > 10) End(Mode.TwoSides ? People(0) > 0 ? 0 : People(1) > 0 ? 1 : -1 : Best());
         }
 
         int Best()

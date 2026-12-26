@@ -170,6 +170,7 @@ namespace RuneTrap
         public void StartServer(string kind, string argument)
         {
             if (!Online.SignedIn) { Screens.NoServer(); return; }
+            if (Online.NeedsName) { Screens.AskName(() => StartServer(kind, argument)); return; }
             StopNet();
             Server = new ServerMatch(Online, kind, argument, Mine);
             Screens.Open(Page.Waiting);

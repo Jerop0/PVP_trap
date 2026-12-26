@@ -41,7 +41,7 @@ namespace RuneTrap
             bool other = p != Now; Now = p;
             if (root != null) { root.gameObject.SetActive(false); UnityEngine.Object.Destroy(root.gameObject); root = null; }
             ShowSoldier = p == Page.Lobby || p == Page.Soldiers || p == Page.Weapons; Side = p == Page.Weapons ? W > 1500 ? 1.9f : 2.1f : 0;
-            if (p == Page.None) return;
+            if (p == Page.None || p == Page.Result) return;          // the result builds its own page
             root = Ui.Rect("Page " + p, ui.Safe); root.SetAsFirstSibling();
             if (p != Page.Lobby && p != Page.Soldiers && p != Page.Weapons) { Image d = Ui.Image(root, Art.Square, Dark, true); Ui.Fill(d, -200, -100, -200, -100); }
             switch (p)
@@ -56,7 +56,6 @@ namespace RuneTrap
                 case Page.Shop: ShopPage(Head("Shop", root)); break;
                 case Page.Settings: SettingsPage(Head("Settings", root)); break;
                 case Page.Waiting: WaitingPage(root); break;
-                case Page.Result: break;
             }
             float at; if (scroll != null && scrolled.TryGetValue(p, out at)) scroll.verticalNormalizedPosition = at;
             if (other) Entrance.On(root);
@@ -170,6 +169,19 @@ namespace RuneTrap
             else Ui.At(ui.Button(c, "Settings", Ui.Style.Primary, () => { ClosePopup(); tab[(int)Page.Settings] = 3; Open(Page.Settings); }, "settings"), 1, 0, -40, -28, 300, 64);
         }
 
+        // The first start, and whenever the server does not know a name yet.
+        public void AskName(Action then = null)
+        {
+            RectTransform c = Popup(660, 360, "Your name");
+            Ui.At(Ui.Label(c, "Everybody you play with sees it. 3 to 16 letters or numbers.", 20, Ui.Dim, TextAnchor.MiddleCenter), 0.5f, 1, 0, 74, 580, 30);
+            InputField f = Ui.At(ui.Field(c, "Name", false, 16), 0.5f, 1, 0, 118, 520, 62); f.text = PlayerPrefs.GetString("name", ""); Text wrong = Ui.At(Ui.Label(c, "", 18, Ui.Bad, TextAnchor.MiddleCenter, true), 0.5f, 1, 0, 186, 580, 28);
+            Button ok = ui.Button(c, "OK", Ui.Style.Primary, () =>
+            {
+                string n = f.text.Trim(); if (n.Length < 3) { wrong.text = "At least 3 letters."; return; }
+                Net.Rename(n, e => { if (e != "") { if (wrong != null) wrong.text = e; return; } P.Started = true; game.Save(); ClosePopup(); if (Now == Page.Lobby) Open(Page.Lobby); if (then != null) then(); });
+            }, "check", 24); Ui.At(ok, 0.5f, 0, 0, -28, 300, 68);
+        }
+
         // ---------------- lobby ----------------
 
         ModeDef Chosen { get { return Modes.Get(PlayerPrefs.GetInt("mode", 2)) ?? Modes.All[2]; } }
@@ -213,6 +225,7 @@ namespace RuneTrap
             ModeDef m = Chosen; RectTransform mode = Ui.At(Tile(r, false, () => Open(Page.Play)), 1, 0, -18, -132, 372, 110);
             MapPicture(mode, m); Ui.Put(Ui.Icon(mode, m.Icon, Color.white), 16, 28, 54, 54); Ui.Put(Ui.Title(mode, m.Short, 34, Ui.Gold), 86, 12, 120, 40); Ui.Put(Ui.Title(mode, m.Name, 28, Color.white), 86, 48, 260, 36); Ui.Put(Ui.Label(mode, "Tap to change", 15, Ui.Dim), 86, 82, 200, 20);
             Button play = ui.Button(r, "PLAY", Ui.Style.Primary, () => game.StartServer(m.Key, ""), null, 54); Ui.At(play, 1, 0, -18, -18, 372, 104); Text pt = play.GetComponentInChildren<Text>(); pt.font = Ui.Heading; pt.resizeTextMaxSize = 64; pt.fontSize = 64;
+            if (!P.Started && View.Fixed.x == 0 && popup == null) AskName();
         }
 
         // A real picture of the first map of a mode, darkened.

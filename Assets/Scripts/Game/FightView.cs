@@ -10,7 +10,7 @@ namespace RuneTrap
     // It does not matter where the rules run: on the server (Guest) or, in training, on this phone.
     public class FightView
     {
-        class Shown { public SoldierView View; public PlayerInfo Info; public Vector3 A, B; public float YawA, YawB, PitchA, PitchB, LowA, LowB, Walked; public bool Alive, Air; }
+        class Shown { public SoldierView View; public PlayerInfo Info; public Vector3 A, B; public float YawA, YawB, PitchA, PitchB, LowA, LowB, StepA, StepB, Walked; public bool Alive, Air; }
 
         public readonly Fight Fight; public readonly MatchInfo Info; public readonly Guest Guest; public readonly Training Training;
         public readonly int Me;
@@ -62,7 +62,7 @@ namespace RuneTrap
 
         public void Before()
         {
-            foreach (Shown s in all) { s.A = s.B; s.YawA = s.YawB; s.PitchA = s.PitchB; s.LowA = s.LowB; }
+            foreach (Shown s in all) { s.A = s.B; s.YawA = s.YawB; s.PitchA = s.PitchB; s.LowA = s.LowB; s.StepA = s.StepB; }
         }
 
         public void After()
@@ -73,7 +73,7 @@ namespace RuneTrap
                 Soldier s = Fight.Soldiers[i]; Shown v = all[i];
                 Vector3 now = P(s.Pos) + (i == Me && Guest != null ? P(Guest.Slip) : Vector3.zero);
                 if ((now - v.B).sqrMagnitude > 9) { v.A = now; v.YawA = Deg(s.Yaw); }
-                v.B = now; v.YawB = Deg(s.Yaw); v.PitchB = Deg(s.Pitch); v.LowB = s.Low;
+                v.B = now; v.YawB = Deg(s.Yaw); v.PitchB = Deg(s.Pitch); v.LowB = s.Low; v.StepB = s.Phase;
                 if (v.View.Root.gameObject.activeSelf == s.Gone) v.View.Root.gameObject.SetActive(!s.Gone);
                 if (s.Alive && !v.Alive) { v.View.Live(); v.A = v.B = now; v.Walked = 0; if (i == Me) Born(s); }
                 else if (!s.Alive && v.Alive && v.View.Doll == null) v.View.Die(Vector3.up, P(s.Pos));     // the message about it was lost
@@ -232,7 +232,7 @@ namespace RuneTrap
                 Shown v = all[i]; Soldier s = Fight.Soldiers[i]; if (s.Gone) continue;
                 Vector3 p = i == Me ? pos : Vector3.Lerp(v.A, v.B, part);
                 float yaw = i == Me && me.Alive ? keys.Yaw : Mathf.LerpAngle(v.YawA, v.YawB, part), pitch = i == Me && me.Alive ? keys.Pitch : Mathf.Lerp(v.PitchA, v.PitchB, part);
-                v.View.Show(s, p, yaw, pitch, Mathf.Lerp(v.LowA, v.LowB, part), dt, i == Me ? 0 : (p - eye).magnitude, Fight.World);
+                v.View.Show(s, p, yaw, pitch, Mathf.Lerp(v.LowA, v.LowB, part), Num.LerpTurn(v.StepA, v.StepB, part), dt, i == Me ? 0 : (p - eye).magnitude, Fight.World);
             }
             // who is under the crosshair
             Target = -1;

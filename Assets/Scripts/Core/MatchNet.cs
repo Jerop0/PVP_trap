@@ -123,7 +123,7 @@ namespace RuneTrap.Core
             foreach (Soldier s in f.Soldiers)
             {
                 int b = (s.Alive ? 1 : 0) | (s.Gone ? 2 : 0) | (s.Ground ? 4 : 0) | (s.Aiming > 0.5f ? 8 : 0) | (s.Reloading > 0 ? 16 : 0) | (s.Healing > 0 ? 32 : 0) | (s.Marked > 0 ? 64 : 0) | (s.Cloak > 0 ? 128 : 0) | (s.Safe > 0 ? 256 : 0) | (s.Strong > 0 ? 512 : 0) | (s.Quick > 0 ? 1024 : 0) | (s.Rush > 0 ? 2048 : 0) | s.Held << 12;
-                w.Write((ushort)b); Pack.Put(w, s.Pos); w.Write(CommandCodec.Angle(s.Yaw)); w.Write((sbyte)Math.Round(Num.Clamp(s.Pitch, -1.5f, 1.5f) * 80)); w.Write(Pack.Byte(s.Low * 100)); w.Write(Pack.Byte((float)Math.Ceiling(s.Hp))); w.Write(Pack.Byte(s.Armour));
+                w.Write((ushort)b); Pack.Put(w, s.Pos); w.Write(CommandCodec.Angle(s.Yaw)); w.Write((sbyte)Math.Round(Num.Clamp(s.Pitch, -1.5f, 1.5f) * 80)); w.Write(Pack.Byte(s.Low * 100)); w.Write(Pack.Byte((float)Math.Ceiling(s.Hp))); w.Write(Pack.Byte(s.Armour)); w.Write((byte)(s.Phase * 255.99f));
                 if (stats) { w.Write((byte)Math.Min(255, s.Kills)); w.Write((byte)Math.Min(255, s.Deaths)); w.Write((byte)Math.Min(255, s.Assists)); w.Write((ushort)Math.Min(65535, s.Points)); }
             }
             w.Write((byte)Math.Min(40, f.Flying.Count));
@@ -265,7 +265,7 @@ namespace RuneTrap.Core
             int n = r.ReadByte();
             for (int i = 0; i < n; i++)
             {
-                int b = r.ReadUInt16(); V3 pos = Pack.Get(r); float yaw = CommandCodec.Angle(r.ReadUInt16()), pitch = r.ReadSByte() / 80f, low = r.ReadByte() / 100f; int hp = r.ReadByte(), armour = r.ReadByte();
+                int b = r.ReadUInt16(); V3 pos = Pack.Get(r); float yaw = CommandCodec.Angle(r.ReadUInt16()), pitch = r.ReadSByte() / 80f, low = r.ReadByte() / 100f; int hp = r.ReadByte(), armour = r.ReadByte(); float phase = r.ReadByte() / 256f;
                 int k = 0, d = 0, a = 0, points = 0;
                 if (stats) { k = r.ReadByte(); d = r.ReadByte(); a = r.ReadByte(); points = r.ReadUInt16(); }
                 Soldier s = Fight.Find(i);
@@ -278,7 +278,7 @@ namespace RuneTrap.Core
                 s.Ground = (b & 4) != 0; s.Aiming = (b & 8) != 0 ? 1 : 0; s.Reloading = (b & 16) != 0 ? 0.3f : 0; s.Healing = (b & 32) != 0 ? 0.3f : 0; s.Cloak = (b & 128) != 0 ? 0.3f : 0; s.Strong = (b & 512) != 0 ? 0.3f : 0; s.Quick = (b & 1024) != 0 ? 0.3f : 0; s.Rush = (b & 2048) != 0 ? 0.3f : 0; s.Held = Math.Min(2, b >> 12 & 3);
                 List<Pose> t = tracks[i];
                 if (t.Count == 0) { s.Pos = pos; s.Yaw = yaw; s.Pitch = pitch; s.Low = low; }
-                t.Add(new Pose { Time = time, Pos = pos, Yaw = yaw, Pitch = pitch, Low = low, Alive = alive });
+                t.Add(new Pose { Time = time, Pos = pos, Yaw = yaw, Pitch = pitch, Low = low, Alive = alive, Phase = phase });
                 if (t.Count > 24) t.RemoveAt(0);
             }
         }
@@ -349,7 +349,7 @@ namespace RuneTrap.Core
             Pose b = t[i], a = i > 0 ? t[i - 1] : b;
             float k = b.Time - a.Time < 1e-4f ? 1 : Num.Clamp01((Clock - a.Time) / (b.Time - a.Time));
             if ((b.Pos - a.Pos).Len2 > 9) k = 1;
-            s.Pos = V3.Lerp(a.Pos, b.Pos, k); s.Yaw = Num.LerpAngle(a.Yaw, b.Yaw, k); s.Pitch = Num.Lerp(a.Pitch, b.Pitch, k); s.Low = Num.Lerp(a.Low, b.Low, k);
+            s.Pos = V3.Lerp(a.Pos, b.Pos, k); s.Yaw = Num.LerpAngle(a.Yaw, b.Yaw, k); s.Pitch = Num.Lerp(a.Pitch, b.Pitch, k); s.Low = Num.Lerp(a.Low, b.Low, k); s.Phase = Num.LerpTurn(a.Phase, b.Phase, k);
         }
     }
 }

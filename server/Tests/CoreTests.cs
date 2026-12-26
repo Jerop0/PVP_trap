@@ -6,53 +6,9 @@ using Xunit.Abstractions;
 
 namespace RuneTrap.Tests;
 
-// Helpers for all rule tests.
-public static class Lab
-{
-    // An empty flat field, 100 m in every direction.
-    public static MapDef Field(params Box[] boxes)
-    {
-        var m = new MapDef { Id = 99, Key = "field", Name = "Field", HalfX = 100, HalfZ = 100, Boxes = boxes, Ramps = [], Picks = [], Spawns = [[new V3(0, 0, -10)], [new V3(0, 0, 10)], [new V3(0, 0, -10), new V3(0, 0, 10)]], Posts = [], Sites = [] };
-        return m;
-    }
-
-    public static Fight Duel(float gap, string gunA = "ak47", string gunB = "ak47", MapDef? map = null, int manA = 4, int manB = 4)
-    {
-        var f = new Fight(map ?? Field());
-        for (int i = 0; i < 2; i++)
-        {
-            var s = new Soldier { Index = i, Team = i }; PlayerInfo p = PlayerInfo.Plain("P" + i, i == 0 ? manA : manB);
-            Weapon w = Weapons.Get(i == 0 ? gunA : gunB)!; p.Arms[w.Slot] = w.Id; s.Arm(p); f.Soldiers.Add(s);
-            s.Fresh(new V3(0, 0, i == 0 ? 0 : gap), i == 0 ? 0 : Num.Pi); s.Safe = 0; s.Held = w.Slot > 2 ? 0 : w.Slot;
-        }
-        return f;
-    }
-
-    // The view that puts the crosshair on this point.
-    public static (float yaw, float pitch) At(Fight f, Soldier s, V3 target)
-    {
-        float yaw = s.Yaw, pitch = 0;
-        for (int i = 0; i < 6; i++) { V3 d = target - f.Shoulder(s, yaw); yaw = (float)Math.Atan2(d.X, d.Z); pitch = (float)Math.Atan2(d.Y, d.Flat.Len); }
-        return (yaw, pitch);
-    }
-
-    public static Command Aim(Fight f, Soldier s, V3 target, bool fire = false, byte stance = 0) { var (y, p) = At(f, s, target); return new Command { Yaw = y, Pitch = p, Fire = fire, Aim = true, Stance = stance }; }
-
-    // Aims for a moment, then pulls the trigger once.
-    public static List<Event> Shoot(Fight f, V3 target, byte stance = 0, float seconds = 1)
-    {
-        var all = new List<Event>(); Soldier a = f.Soldiers[0];
-        for (int i = 0; i < seconds * 30; i++) { a.Input = Aim(f, a, target, false, stance); f.Step(); }
-        a.Input = Aim(f, a, target, true, stance); f.Step(); all.AddRange(f.Events);
-        a.Input = Aim(f, a, target, false, stance); f.Step(); all.AddRange(f.Events);
-        return all;
-    }
-    public static void Run(Fight f, float seconds, Command a = default, Command b = default) { for (int i = 0; i < seconds * 30; i++) { f.Soldiers[0].Input = a; if (f.Soldiers.Count > 1) f.Soldiers[1].Input = b; f.Step(); } }
-}
-
 public class ShotTests(ITestOutputHelper output)
 {
-    static V3 Mid(Soldier s, Part p) { var j = new V3[17]; Body.Joints(s.Now(0), j); return p == Part.Head ? j[Body.Head] : s.Pos + new V3(0, Body.Height(s.Low) * (p == Part.Chest ? 0.74f : p == Part.Leg ? 0.25f : 0.58f), 0); }
+    static V3 Mid(Soldier s, Part p) { var j = new V3[Body.Count]; Body.Joints(s.Now(0), j); return p == Part.Head ? j[Body.Head] : s.Pos + new V3(0, Body.Height(s.Low) * (p == Part.Chest ? 0.74f : p == Part.Leg ? 0.25f : 0.58f), 0); }
 
     [Theory]
     [InlineData(3), InlineData(12), InlineData(40)]
@@ -75,11 +31,25 @@ public class ShotTests(ITestOutputHelper output)
         }
     }
 
+    // The points come from the drawn soldier. Whoever aims at the head, a knee or a foot of somebody who runs, hits exactly that.
+    [Fact]
+    public void Every_part_of_a_running_soldier_can_be_hit_where_it_is_drawn()
+    {
+        var j = new V3[Body.Count];
+        foreach (float way in new[] { 0, 1.2f, 3.1f, -1.5f }) for (int k = 0; k < 6; k++) foreach ((int point, Part part) in new[] { (Body.Head, Part.Head), (Body.KneeR, Part.Leg), (Body.ToeL, Part.Leg), (Body.Chest, Part.Chest) })
+        {
+            var pose = new Pose { Pos = new V3(0, 0, 12), Yaw = Num.Pi, Alive = true, Speed = 4.6f, Way = way, Phase = k / 6f }; Body.Joints(pose, j); V3 from = new(6, 1.5f, -3), dir = (j[point] - from).Norm; float t = Body.Hit(pose, from, dir, 99, out Part hit);
+            Assert.True(t > 0, $"{(point, way, k)}"); Assert.True((from + dir * t - j[point]).Len < 1.1f); if (point == Body.Head) Assert.Equal(part, hit);       // an arm or the other leg may be in front
+        }
+        // Running legs are apart: a bullet between the feet of somebody seen from the side hits nothing.
+        var side = new Pose { Pos = new V3(0, 0, 0), Yaw = 0, Alive = true, Speed = 5.8f }; float wide = 0; for (int k = 0; k < 24; k++) { side.Phase = k / 24f; Body.Joints(side, j); wide = Math.Max(wide, Math.Abs(j[Body.FootR].Z - j[Body.FootL].Z)); } Assert.InRange(wide, 0.6f, 1.4f);
+    }
+
     [Fact]
     public void Head_counts_most_and_legs_least()
     {
-        float Hurt(float high) { Fight f = Lab.Duel(8, "m4a1"); Event e = Lab.Shoot(f, f.Soldiers[1].Pos + new V3(high < 0.6f ? 0.12f : 0, high, 0)).FirstOrDefault(x => x.Type == What.Hit); return e.Amount; }
-        float head = Hurt(1.68f), chest = Hurt(1.32f), leg = Hurt(0.4f); output.WriteLine($"head {head} chest {chest} leg {leg}");
+        float Hurt(int point) { Fight f = Lab.Duel(8, "m4a1"); var j = new V3[Body.Count]; Body.Joints(f.Soldiers[1].Now(0), j); Event e = Lab.Shoot(f, j[point]).FirstOrDefault(x => x.Type == What.Hit); return e.Amount; }
+        float head = Hurt(Body.Head), chest = Hurt(Body.Chest), leg = Hurt(Body.KneeL); output.WriteLine($"head {head} chest {chest} leg {leg}");
         Assert.True(head > chest * 2); Assert.True(chest > leg); Assert.True(leg > 0);
     }
 

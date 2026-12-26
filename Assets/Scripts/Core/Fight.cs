@@ -55,7 +55,9 @@ namespace RuneTrap.Core
         public readonly Pose[] Past = new Pose[40];
         public int PastAt;
 
-        public Pose Now(float time) { return new Pose { Time = time, Pos = Pos, Yaw = Yaw, Pitch = Pitch, Low = Low, Alive = Alive }; }
+        public float Phase;                                     // 0..1: which foot is in front
+        public float Way { get { return Vel.Flat.Len < 0.1f ? 0 : (float)Math.Atan2(Vel.X, Vel.Z) - Yaw; } }
+        public Pose Now(float time) { return new Pose { Time = time, Pos = Pos, Yaw = Yaw, Pitch = Pitch, Low = Low, Alive = Alive, Air = !Ground, Speed = Vel.Flat.Len, Way = Way, Phase = Phase }; }
 
         public void Arm(PlayerInfo p)
         {
@@ -197,8 +199,10 @@ namespace RuneTrap.Core
                     up = 0;
                 }
             }
+            float gone = new V3(px - s.Pos.X, 0, pz - s.Pos.Z).Len;
             s.Pos = new V3(px, py, pz);
             s.Vel = new V3(v.X, up, v.Z);
+            s.Phase = Body.Step(s.Phase, gone, gone / dt, s.Way);
         }
 
         static void PushFrom(Deploy b, ref float x, ref float z)
@@ -320,7 +324,7 @@ namespace RuneTrap.Core
                 Struck k = Trace(s, from, d, 220, c.Seen);
                 if (k.Deploy >= 0) { Break(k.Deploy, w.Damage * w.Share(k.T), s); continue; }
                 if (k.Who < 0) continue;
-                float n = w.Damage * w.Share(k.T) * (k.Part == Part.Head ? w.Head : k.Part == Part.Stomach ? 1.05f : k.Part == Part.Chest ? 1 : w.Limb), old;
+                float n = w.Damage * w.Share(k.T) * (k.Part == Part.Head ? w.Head : k.Part == Part.Stomach ? 1.05f : k.Part == Part.Leg ? w.Limb : 1), old;
                 sum.TryGetValue(k.Who, out old); sum[k.Who] = old + n;
                 if (!hurt.ContainsKey(k.Who) || k.Part == Part.Head) hurt[k.Who] = k;
             }
@@ -372,7 +376,7 @@ namespace RuneTrap.Core
                 if (a.Time > time || a.Time == 0) { if (a.Time == 0) return b.Time == 0 ? s.Now(Time) : b; continue; }
                 if (!a.Alive || !b.Alive || (a.Pos - b.Pos).Len2 > 4) return b;
                 float t = b.Time - a.Time < 1e-5f ? 1 : Num.Clamp01((time - a.Time) / (b.Time - a.Time));
-                return new Pose { Time = time, Alive = true, Pos = V3.Lerp(a.Pos, b.Pos, t), Yaw = Num.LerpAngle(a.Yaw, b.Yaw, t), Pitch = Num.Lerp(a.Pitch, b.Pitch, t), Low = Num.Lerp(a.Low, b.Low, t) };
+                return new Pose { Time = time, Alive = true, Pos = V3.Lerp(a.Pos, b.Pos, t), Yaw = Num.LerpAngle(a.Yaw, b.Yaw, t), Pitch = Num.Lerp(a.Pitch, b.Pitch, t), Low = Num.Lerp(a.Low, b.Low, t), Air = b.Air, Speed = Num.Lerp(a.Speed, b.Speed, t), Way = Num.LerpAngle(a.Way, b.Way, t), Phase = Num.LerpTurn(a.Phase, b.Phase, t) };
             }
             return s.Now(Time);
         }

@@ -159,7 +159,7 @@ namespace RuneTrap
                 Busy = false;
                 Account = me;
                 Changed();
-                if (me["player"].Empty) MakePlayer(); else Meet();
+                if (!me["player"].Empty) Meet(); else if (Profile.Started) MakePlayer();       // otherwise the player chooses a name first
                 Refresh();
             }, e => { if (Code(e) == "signed_out") { Busy = false; Guest(); } else Fail(e); });
         }
@@ -176,10 +176,11 @@ namespace RuneTrap
             });
         }
 
+        public bool NeedsName { get { return SignedIn && Account["player"].Empty; } }
         public void Rename(string name, Action<string> answer)
         {
             if (!SignedIn) { PlayerPrefs.SetString("name", name); answer(""); return; }
-            Post("/v1/player", Js.Write("name", name), h => { PlayerPrefs.SetString("name", name); Refresh(); answer(""); }, e => answer(Words(e)));
+            Post("/v1/player", Js.Write("name", name), h => { bool fresh = NeedsName; PlayerPrefs.SetString("name", name); if (fresh) revision = 0; Refresh(); if (fresh) SaveSoon(); answer(""); }, e => answer(Words(e)));
         }
 
         // The account already has a save. A fresh phone takes it; an older one never replaces newer play.

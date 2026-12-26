@@ -75,8 +75,8 @@ namespace RuneTrap
 
         // ---------------- every frame ----------------
 
-        // yaw and pitch in degrees. eye: distance to the camera, for the level of detail.
-        public void Show(Soldier s, Vector3 pos, float yaw, float pitch, float low, float dt, float eye, World world)
+        // yaw and pitch in degrees. step: which foot is in front, from the rules. eye: distance to the camera, for the level of detail.
+        public void Show(Soldier s, Vector3 pos, float yaw, float pitch, float low, float step, float dt, float eye, World world)
         {
             kick = Mathf.MoveTowards(kick, 0, dt * 7); flash = Mathf.MoveTowards(flash, 0, dt * 4); cut += dt; thrown += dt; swapped += dt; hitTime += dt; idle += dt;
             skin.SetColor("_Flash", new Color(1, 0.25f, 0.2f, Mathf.Clamp01(flash)));
@@ -92,6 +92,7 @@ namespace RuneTrap
             }
             Root.position = pos;
             Root.rotation = Quaternion.Euler(0, yaw, 0);
+            phase = step;
             Legs(s, yaw, low, dt);
             Body(s, pitch, low, dt);
             Apply(want, s.Held, false);
@@ -142,6 +143,14 @@ namespace RuneTrap
         }
         void Back(int a) { arms[a].At.localPosition = joint[Chest] + turn[Chest] * new Vector3(0.10f, -0.05f, -0.21f); arms[a].At.localRotation = turn[Chest] * Quaternion.Euler(-68, 90, 0) * Quaternion.Euler(0, 0, 90); }
 
+        // The points that count for hits, seen from the feet: measured by BodyMeasure, compared in the tests.
+        public void Points(Vector3[] p)
+        {
+            p[Core.Body.Head] = joint[Head] + turn[Head] * new Vector3(0, 0.105f, 0.025f); p[Core.Body.Neck] = joint[Neck] + turn[Neck] * new Vector3(0, 0.02f, 0.01f); p[Core.Body.Chest] = joint[Chest] + turn[Chest] * new Vector3(0, 0.02f, 0.02f); p[Core.Body.Belly] = joint[1] + turn[1] * new Vector3(0, 0.03f, 0.02f);
+            p[Core.Body.ShoulderR] = joint[RArm]; p[Core.Body.ElbowR] = joint[RArm + 1]; p[Core.Body.HandR] = joint[RArm + 2] + turn[RArm + 2] * RHandDir * 0.07f; p[Core.Body.ShoulderL] = joint[LArm]; p[Core.Body.ElbowL] = joint[LArm + 1]; p[Core.Body.HandL] = joint[LArm + 2] + turn[LArm + 2] * LHandDir * 0.07f;
+            p[Core.Body.Hip] = joint[Pelvis]; for (int i = 0; i < 4; i++) { p[Core.Body.HipR + i] = joint[RLeg + i]; p[Core.Body.HipL + i] = joint[LLeg + i]; }
+        }
+
         // ---------------- legs ----------------
 
         // Takes one moment (0..1) of a movement: rotations against the parent bone, returns the place of the hip.
@@ -162,8 +171,7 @@ namespace RuneTrap
             float want = now > 0.35f ? Mathf.Atan2(back ? -v.x : v.x, back ? -v.z : v.z) * Mathf.Rad2Deg : 0;
             legYaw = Mathf.LerpAngle(legYaw, Mathf.Clamp(want, -88, 88), 1 - Mathf.Exp(-12 * dt));
             ModelFile.Move walk = ModelFile.OfMove("walk"), run = ModelFile.OfMove("run"), fast = ModelFile.OfMove("sprint"), a = speed < run.Speed ? walk : run, b = speed < run.Speed ? run : fast;
-            float k = Mathf.Clamp01((speed - a.Speed) / (b.Speed - a.Speed)), stride = Mathf.Lerp(a.Speed * a.Length, b.Speed * b.Length, k);
-            phase = Mathf.Repeat(phase + (back ? -1 : 1) * speed * dt / stride, 1);
+            float k = Mathf.Clamp01((speed - a.Speed) / (b.Speed - a.Speed));
             Vector3 hip = Vector3.Lerp(Sample(a, Mathf.Repeat(phase + a.Offset, 1), qa), Sample(b, Mathf.Repeat(phase + b.Offset, 1), qb), k);
             ModelFile.Move rest = ModelFile.OfMove("idle");
             float move = Mathf.Clamp01(speed / 1.4f);

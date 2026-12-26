@@ -40,6 +40,24 @@ public class ScreenTests
         Picture(fight.Replace(':', '-'));
     }
 
+    // What is drawn and what a bullet can hit are the same body.
+    [UnityTest]
+    public IEnumerator The_target_is_the_drawn_soldier()
+    {
+        yield return Start();
+        float worst = 0; string where = "";
+        foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            Type t = a.GetType("RuneTrap.BodyMeasure");
+            if (t == null) continue;
+            var args = new object[] { null };
+            worst = (float)t.GetMethod("Compare").Invoke(null, args); where = (string)args[0];
+        }
+        Debug.Log("Largest distance " + worst + " m: " + where);
+        Assert.Less(worst, 0.17f, where);          // an elbow while walking and aiming down; everything else is closer
+        Assert.Greater(worst, 0, "nothing was measured");
+    }
+
     static IEnumerator Start()
     {
         LogAssert.ignoreFailingMessages = true;
