@@ -29,7 +29,7 @@ public class ScreenTests
     }
 
     // Mode, map and what happens. The soldiers of these scenes act by script; the app itself has no such players.
-    static readonly string[] Fights = { "fight:team:0:man4-z22-gold", "fight:squad:1:x", "fight:war:2:run", "fight:duel:3:man0-aim", "fight:team:4:man5-x50-z22", "fight:bomb:5:man2-aim", "training", "training:0", "training:2" };
+    static readonly string[] Fights = { "fight:team:0:man4-z22-gold", "fight:squad:1:x", "fight:war:2:run", "fight:duel:3:man0-aim", "fight:team:4:man5-x50-z22", "fight:bomb:5:man2-aim", "fight:team:0:man7-z22-kneel-boom", "fight:team:0:man3-z22-prone-aim", "training", "training:0", "training:2" };
 
     [UnityTest]
     public IEnumerator Every_kind_of_fight_runs([ValueSource(nameof(Fights))] string fight)

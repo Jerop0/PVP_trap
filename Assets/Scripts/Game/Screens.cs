@@ -119,6 +119,13 @@ namespace RuneTrap
             return t;
         }
 
+        // Head and shoulders of a soldier.
+        static void Face(Transform parent, int man, float x, float y, float w, float h, Color c)
+        {
+            RectTransform box = Ui.Put(Ui.Rect("Face", parent), x, y, w, h); box.gameObject.AddComponent<RectMask2D>(); float wide = Mathf.Max(w, h) * 2.1f;
+            Ui.At(Ui.Image(box, Art.Portrait((Men.Get(man) ?? Men.All[Men.Starter]).Key), c), 0.5f, 1, 0, -wide * 0.06f, wide, wide * 448 / 384);
+        }
+
         static void Line(RectTransform parent, float x, float y, float w, Color c) { Ui.Put(Ui.Image(parent, Art.Square, c), x, y, w, 2); }
         static string Num(double n) { return n.ToString("N0"); }
         static Color RarityColor(Cosmetic c) { return Look.Rgb(Cosmetics.RarityColor[(int)c.Rarity]); }
@@ -194,7 +201,7 @@ namespace RuneTrap
 
             // who I am
             RectTransform me = Ui.Put(Ui.Box(r, Glass, Color.clear), 18, 14, 344, 92); ui.Press(me.GetComponent<Image>(), () => { tab[(int)Page.Settings] = 3; Open(Page.Settings); });
-            RectTransform pic = Ui.Put(Ui.Rect("Portrait", me), 8, 8, 66, 76); pic.gameObject.AddComponent<RectMask2D>(); Image face = Ui.Image(pic, Art.Portrait(Men.All[P.Man].Key), Color.white); Ui.At(face, 0.5f, 1, 0, 0, 78, 91);
+            Face(me, P.Man, 8, 8, 66, 76, Color.white);
             Ui.Put(Ui.Title(me, game.PlayerName, 30, Color.white), 88, 6, 200, 36); Ui.Put(Ui.Label(me, Cosmetics.Get(P.Title).Name, 17, Ui.Gold), 88, 38, 200, 22);
             Text lv = Ui.Put(Ui.Title(me, P.Level.ToString(), 40, Color.white, TextAnchor.MiddleRight), 270, 8, 60, 44); lv.name = "Level"; Ui.Put(Ui.Label(me, "LEVEL", 13, Ui.Dim, TextAnchor.MiddleRight, true), 250, 46, 80, 16);
             Ui.Meter xp = Ui.Bar(me, Ui.Gold); Ui.Put(xp.Root, 86, 66, 246, 14); xp.Set(P.Level >= Profile.MaxLevel ? 1 : P.Xp / (float)P.XpForNext, true);
@@ -265,7 +272,7 @@ namespace RuneTrap
                     if (sides && b.Team != t || b.Gone && b.Points == 0) continue; if (n > 10) break;
                     float y = 44 + n * h; Image back = Ui.Put(Ui.Image(box, Art.PanelSprite, b.Me ? new Color(0.36f, 0.22f, 0.06f, 0.95f) : new Color(0.11f, 0.14f, 0.18f, n % 2 == 0 ? 0.9f : 0.7f)), 0, y, cw, h - 4);
                     Color c = b.Gone ? Ui.Dim : Color.white; Ui.Put(Ui.Title(back.transform, (++n).ToString(), 22, Ui.Dim, TextAnchor.MiddleCenter), 4, 0, 34, h - 4);
-                    RectTransform pic = Ui.Put(Ui.Rect("Face", back.transform), 42, 2, 34, h - 8); pic.gameObject.AddComponent<RectMask2D>(); Ui.At(Ui.Image(pic, Art.Portrait(Men.All[b.Man].Key), c), 0.5f, 1, 0, 0, 38, 44);
+                    Face(back.transform, b.Man, 42, 2, 34, h - 8, c);
                     Ui.Put(Ui.Label(back.transform, b.Name, 20, c, TextAnchor.MiddleLeft, true), 86, 0, cw - 330, h - 4);
                     int[] v = { b.Kills, b.Deaths, b.Assists, b.Points }; for (int i = 0; i < 4; i++) Ui.Put(Ui.Label(back.transform, v[i].ToString(), 20, i == 3 ? Ui.Gold : c, TextAnchor.MiddleRight, true), cw - 236 + i * 54 + (i == 3 ? 4 : 0), 0, i == 3 ? 54 : 50, h - 4);
                 }

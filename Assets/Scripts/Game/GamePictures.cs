@@ -85,11 +85,13 @@ namespace RuneTrap
                 put(s[i], x0 + (us ? ax[n] : bx[n]), us ? z0 - (n == 0 ? 0 : 1.5f + n % 3 * 2.2f) + (n == 1 ? 5.5f : 0) : z0 + 13 + n % 4 * 3.2f, us ? 0 : 180, 0, n % 4 == 2 ? 1 : 0);
                 V3 p = s[i].Pos; m.Map.World.PushOut(ref p.X, ref p.Z, 0.3f, 1.7f, 0.4f); p.Y = m.Map.World.FloorAt(p.X, p.Z, 0.5f); s[i].Pos = p;
             }
-            bool aim = shot.Contains("aim"), quiet = shot.Contains("quiet");
+            bool aim = shot.Contains("aim"), quiet = shot.Contains("quiet"); byte low = (byte)(shot.Contains("prone") ? 2 : shot.Contains("kneel") ? 1 : 0), slot = (byte)(shot.Contains("knife") ? 3 : shot.Contains("pistol") ? 2 : 1);
+            int thrown = shot.Contains("boom") ? 25 : shot.Contains("smoke") ? 27 : shot.Contains("fire") ? 28 : -1; s[0].Low = s[0].Stance = low;
             act((f, t) =>
             {
                 float pitch, yaw = To(f.Soldiers[0], f.Soldiers[1], out pitch, 1.25f);
-                f.Soldiers[0].Input = new Command { Yaw = yaw, Pitch = pitch, Fire = !quiet && t % 30 > 6, Aim = aim, Z = shot.Contains("run") ? 1 : 0, Sprint = shot.Contains("run") };
+                f.Soldiers[0].Input = new Command { Yaw = yaw, Pitch = pitch, Fire = !quiet && t % 30 > 6, Aim = aim, Z = shot.Contains("run") ? 1 : 0, Sprint = shot.Contains("run"), Stance = low, Slot = slot, Jump = shot.Contains("jump") && t == 12 };
+                if (thrown >= 0 && t == 2) { V3 p = f.Soldiers[1].Pos + new V3(1.6f, 0.4f, -1); f.Flying.Add(new Flying { Id = 900, Kind = thrown, Owner = 0, Team = 0, Pos = p, Vel = new V3(0, -1, 0), Fuse = 0.55f }); }
                 for (int i = 1; i < f.Soldiers.Count; i++)
                 {
                     Soldier a = f.Soldiers[i], b = f.Soldiers[i % 2 == 0 ? 1 + i / 2 % Mathf.Max(1, f.Soldiers.Count / 2) * 2 : i == 1 ? 0 : (i - 1) / 2 % Mathf.Max(1, f.Soldiers.Count / 2) * 2]; if (!a.Alive) continue;

@@ -97,7 +97,7 @@ namespace RuneTrap
             int place = q["place"].Int; float h = t.sizeDelta.y; Color medal = place == 1 ? Look.Rgb(0xFFD35A) : place == 2 ? Look.Rgb(0xD5DEE8) : place == 3 ? Look.Rgb(0xD9935A) : Ui.Dim;
             Ui.Fill(Ui.Image(t, Art.PanelSprite, mine ? new Color(0.34f, 0.21f, 0.06f, 0.96f) : new Color(0.10f, 0.13f, 0.165f, place % 2 == 0 ? 0.7f : 0.92f)));
             if (place <= 3) Ui.Put(Ui.Icon(t, "medal", medal), 12, (h - 34) / 2, 34, 34); Ui.Put(Ui.Title(t, place.ToString(), 28, medal, TextAnchor.MiddleCenter), place <= 3 ? 40 : 14, 0, 50, h);
-            RectTransform pic = Ui.Put(Ui.Rect("Face", t), 98, 4, 40, h - 8); pic.gameObject.AddComponent<RectMask2D>(); Man m = Men.Get(q["man"].Int) ?? Men.All[Men.Starter]; Ui.At(Ui.Image(pic, Art.Portrait(m.Key), Color.white), 0.5f, 1, 0, 0, 44, 51);
+            Face(t, q["man"].Int, 98, 4, 40, h - 8, Color.white);
             Ui.Put(Ui.Label(t, q["name"].Str, 22, Color.white, TextAnchor.MiddleLeft, true), 150, 0, x0 - 160, h);
             int d = q["deaths"].Int, k = q["kills"].Int; string[] v = season ? new[] { q["points"].Int.ToString(), q["wins"].Int.ToString(), q["matches"].Int.ToString() } : new[] { Num(q["points"].Num), Num(k), (k / (float)Mathf.Max(1, d)).ToString("0.0"), q["wins"].Int.ToString() };
             for (int i = 0; i < columns; i++) Ui.Put(Ui.Label(t, v[i], 21, i == 0 ? season ? Look.Rgb(Scoring.DivisionColor[Scoring.Division(q["points"].Int)]) : Ui.Gold : Ui.Text, TextAnchor.MiddleRight, true), x0 + i * 104, 0, 100, h);
