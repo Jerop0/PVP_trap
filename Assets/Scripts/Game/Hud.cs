@@ -10,7 +10,7 @@ namespace RuneTrap
     public class Hud
     {
         public static readonly uint[] CrossColors = { 0xFFFFFF, 0x5CFF7A, 0x4CE4FF, 0xFFE14A, 0xFF4F9E, 0xFF5648 };
-        static readonly Color Plate = new Color(0.03f, 0.045f, 0.06f, 0.62f), Line = new Color(1, 1, 1, 0.16f);
+        static readonly Color Plate = new Color(0.03f, 0.045f, 0.06f, 0.78f), Line = new Color(1, 1, 1, 0.16f);
 
         readonly Ui ui;
         readonly FightView view;
@@ -115,7 +115,7 @@ namespace RuneTrap
             Round("podium", -14, () => Board(), view.Info != null && !view.Info.Mode.Rounds || view.Info != null ? 60 : -999); Round("pause", -14, () => Pause(), 0);
             feedAt = Ui.At(Ui.Rect("Feed", safe), 1, 1, -12, 66, 420, 200);
             noteAt = Ui.At(Ui.Rect("Notes", safe), 0.5f, 0, 0, -196, 420, 100);
-            bigIcon = Ui.At(Ui.Icon(safe, "skull", Ui.Gold), 0.5f, 1, 0, 100, 46, 46); big = Ui.At(Ui.Title(safe, "", 44, Color.white, TextAnchor.MiddleCenter), 0.5f, 1, 0, 146, 900, 52); small = Ui.At(Ui.Label(safe, "", 21, Color.white, TextAnchor.MiddleCenter, true), 0.5f, 1, 0, 194, 900, 28); Ui.Shade(small, 0.8f);
+            bigIcon = Ui.At(Ui.Icon(safe, "skull", Ui.Gold), 0.5f, 1, 0, 100, 46, 46); big = Ui.At(Ui.Title(safe, "", 44, Color.white, TextAnchor.MiddleCenter), 0.5f, 1, 0, 146, 900, 52); small = Ui.At(Ui.Label(safe, "", 21, Color.white, TextAnchor.UpperCenter, true), 0.5f, 1, 0, 197, 900, 60); Ui.Shade(small, 0.8f);
 
             work = Ui.At(Ui.Rect("Work", safe), 0.5f, 0.5f, 0, 120, 300, 40); workText = Ui.At(Ui.Label(work, "", 19, Color.white, TextAnchor.MiddleCenter, true), 0.5f, 1, 0, 0, 300, 24); Ui.Shade(workText, 0.8f);
             Image wb = Ui.At(Ui.Image(work, Art.Square, new Color(0, 0, 0, 0.6f)), 0.5f, 0, 0, 0, 300, 10); workFill = Ui.Image(wb.transform, Art.Square, Ui.Gold); Ui.Fill(workFill, 1, 1, 1, 1);
@@ -152,7 +152,7 @@ namespace RuneTrap
 
         void Buttons(out Image back, out Image knob, out Image arrow)
         {
-            back = Ui.At(Ui.Image(thumbArea, Art.Disc, new Color(0.02f, 0.03f, 0.04f, 0.42f)), 0, 0, 0, 0, 180, 180); Image r = Ui.Image(back.transform, Art.Hoop, new Color(1, 1, 1, 0.32f)); Ui.Fill(r);
+            back = Ui.At(Ui.Image(thumbArea, Art.Disc, new Color(0.02f, 0.03f, 0.04f, 0.55f)), 0, 0, 0, 0, 180, 180); Image r = Ui.Image(back.transform, Art.Hoop, new Color(1, 1, 1, 0.45f)); Ui.Fill(r);
             knob = Ui.At(Ui.Image(thumbArea, Art.Disc, new Color(1, 1, 1, 0.55f)), 0, 0, 0, 0, 76, 76);
             arrow = Ui.At(Ui.Icon(back.transform, "speed", new Color(1, 1, 1, 0.8f)), 0.5f, 1, 0, -40, 34, 34);
             for (int i = 0; i < 12; i++)
@@ -289,7 +289,7 @@ namespace RuneTrap
                 float size = q.Radius * 2 * k; PlaceAt(b.At, On(q.At), size * (q.Down ? 0.94f : 1));
                 bool lit = q.Down || b.Key == Controls.Key.Aim && keys.Aiming || b.Key == Controls.Key.Crouch && keys.Stance == 1 || b.Key == Controls.Key.Prone && keys.Stance == 2;
                 bool fire = b.Key == Controls.Key.Fire;
-                b.Back.color = lit ? new Color(1, 0.55f, 0.12f, 0.72f) : fire ? new Color(0.72f, 0.16f, 0.10f, 0.68f) : new Color(0.03f, 0.045f, 0.06f, 0.62f); b.Ring.color = lit ? new Color(1, 0.8f, 0.5f, 1) : new Color(1, 1, 1, fire ? 0.8f : 0.5f);
+                b.Back.color = lit ? new Color(1, 0.55f, 0.12f, 0.85f) : fire ? new Color(0.68f, 0.12f, 0.07f, 0.84f) : new Color(0.03f, 0.045f, 0.06f, 0.80f); b.Ring.color = lit ? new Color(1, 0.8f, 0.5f, 1) : new Color(1, 1, 1, fire ? 0.8f : 0.5f);
                 float pad = size * (fire ? 0.2f : 0.23f); Ui.Fill(b.Icon, pad, pad, pad, pad);
                 if (b.Key == Controls.Key.Skill) { SkillDef s = Men.Of(me.Man.Id); bool ready = me.SkillWait <= 0; b.Fill.fillAmount = Mathf.Clamp01(me.SkillWait / Mathf.Max(1, s.Wait)); b.Small.text = ready ? "" : Mathf.CeilToInt(me.SkillWait).ToString(); b.Icon.color = ready ? Ui.Gold : new Color(1, 1, 1, 0.5f); b.Ring.color = ready ? Ui.Gold : new Color(1, 1, 1, 0.35f); }
             }
@@ -305,7 +305,7 @@ namespace RuneTrap
             {
                 Card q = cards[i]; Weapon w = Weapons.All[me.Arms[i]]; bool on = me.Held == i;
                 if (q.Shown != w.Id) { q.Shown = w.Id; q.Picture.sprite = Art.Weapon(w.Key); }
-                q.Back.color = on ? new Color(0.10f, 0.13f, 0.17f, 0.88f) : new Color(0.03f, 0.045f, 0.06f, 0.6f); q.Picture.color = new Color(1, 1, 1, on ? 1 : 0.82f); On(q.Line, on);
+                q.Back.color = on ? new Color(0.10f, 0.13f, 0.17f, 0.92f) : new Color(0.03f, 0.045f, 0.06f, 0.76f); q.Picture.color = new Color(1, 1, 1, on ? 1 : 0.82f); On(q.Line, on);
                 if (i == 2) continue;
                 bool low = me.Ammo[i] <= w.Magazine * 0.25f; q.Ammo.text = me.Ammo[i].ToString(); q.Ammo.color = low ? Ui.Bad : on ? Color.white : Ui.Dim; q.Spare.text = view.Fight.Endless ? "∞" : me.Spare[i].ToString();
             }
@@ -382,7 +382,7 @@ namespace RuneTrap
 
         void Overlays(Soldier me, float dt, CameraRig rig)
         {
-            float low = me.Alive ? Mathf.Clamp01((38 - me.Hp) / 38) : 0.4f, since = view.Fight.Time - view.LastHurt; vignette.color = new Color(0.75f, 0.02f, 0.01f, Mathf.Clamp01(low * (0.55f + 0.12f * Mathf.Sin(Time.time * 5)) + Mathf.Clamp01(0.5f - since) * 0.7f));
+            float low = me.Alive ? Mathf.Clamp01((38 - me.Hp) / 38) : 0.25f, since = view.Fight.Time - view.LastHurt; vignette.color = new Color(0.75f, 0.02f, 0.01f, Mathf.Clamp01(low * (0.55f + 0.12f * Mathf.Sin(Time.time * 5)) + Mathf.Clamp01(0.5f - since) * 0.7f));
             float b = me.Alive ? Mathf.Clamp01(me.Blind / 1.6f) : 0; blind.color = new Color(1, 1, 1, b); On(blind, b > 0);
             MatchInfo n = view.Info;
             On(dead, !me.Alive && n != null && n.State == MatchInfo.Stage.Play);

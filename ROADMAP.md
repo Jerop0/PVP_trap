@@ -9,7 +9,7 @@
 
 ## Next, as the owner wants it
 - Levels and soldier skills in depth: more than one skill per soldier, upgrades, a reason to play every soldier.
-- More maps with more scenery: cars, trees, windows, roofs, stairs inside houses.
+- More maps, and houses with rooms and stairs.
 - Clans, friends list, groups in the normal search, quick signals to the team, a report button.
 
 ## Later

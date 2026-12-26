@@ -146,7 +146,7 @@ namespace RuneTrap
             if (n < 0) training.Reset(); else training.Start(n);
             fx.Clear(); input.Face(0, 0);
             bool first = n < 0 && Profile.Stats[(int)Stat.Matches] + Profile.Stats[(int)Stat.Drills] == 0;
-            string help = Application.isMobilePlatform ? "Left thumb walks, right thumb looks around. The red button shoots; keep it pressed and move to follow a target." : "WASD walks, the mouse looks and shoots. C kneels, X lies down, space jumps.";
+            string help = Application.isMobilePlatform ? "Left thumb walks, right thumb looks around. Hold the red button to shoot." : "WASD walks, the mouse looks and shoots. C kneels, X lies down, space jumps.";
             hud.Announce(n < 0 ? "Training ground" : Training.Drills[n].Name, first ? help : n < 0 ? "Try every weapon, skill and boost. Targets never shoot back." : Training.Drills[n].Text, n < 0 ? "target" : Training.Drills[n].Icon, Ui.Gold, first ? 8 : 3.5f);
         }
 

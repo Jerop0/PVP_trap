@@ -17,7 +17,7 @@
 - `[x]` Recoil, spread, reload, burst, scope, knives from behind, armour, medkits
 - `[x]` Frag, flash, smoke and fire grenades; boosts on the map
 - `[x]` One skill per soldier; `[ ]` levels and skills in depth (later)
-- `[x]` Seven maps with real surfaces; `[-]` more scenery
+- `[x]` Seven maps with real surfaces, houses, vehicles and a horizon; `[ ]` houses to walk through with stairs
 
 **Screen and controls**
 - `[x]` HUD: health, armour, weapons, small map, score, kills, damage direction, hit marks

@@ -6,7 +6,7 @@ using UnityEngine.Rendering;
 namespace RuneTrap
 {
     // Builds a map from its boxes: real materials, soft shadows in the corners, sky and light. What is drawn has exactly the size of what stops bullets.
-    public class MapView
+    public partial class MapView
     {
         // Flat pieces with one material each.
         class Sheet
@@ -19,6 +19,13 @@ namespace RuneTrap
                 p.Add(a); p.Add(b); p.Add(d); p.Add(e); u.Add(ua); u.Add(ub); u.Add(ud); u.Add(ue); c.Add(low); c.Add(high); c.Add(high); c.Add(low);
                 for (int q = 0; q < 4; q++) n.Add(k);
                 t.Add(i); t.Add(i + 1); t.Add(i + 2); t.Add(i); t.Add(i + 2); t.Add(i + 3);
+            }
+            // Leaves are lit from above on both sides, as real ones let the light through.
+            public void Leaf(Vector3 a, Vector3 b, Vector3 d, Vector3 e, Color low, Color high)
+            {
+                int i = p.Count; p.Add(a); p.Add(b); p.Add(d); p.Add(e); u.Add(Vector2.zero); u.Add(Vector2.up); u.Add(Vector2.one); u.Add(Vector2.right); c.Add(low); c.Add(high); c.Add(high); c.Add(low);
+                for (int q = 0; q < 4; q++) n.Add(Vector3.up);
+                foreach (int q in new[] { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 }) t.Add(i + q);
             }
             public Mesh Make(string name)
             {
@@ -66,6 +73,7 @@ namespace RuneTrap
             Floor(def);
             foreach (Box b in def.Boxes) Draw(b);
             foreach (Ramp r in def.Ramps) Draw(r);
+            Decorate(def);
             foreach (KeyValuePair<string, Sheet> s in sheets)
             {
                 string[] k = s.Key.Split('|'); Color c; ColorUtility.TryParseHtmlString("#" + k[1], out c);

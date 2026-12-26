@@ -4,13 +4,13 @@
 Rune Trap is now a realistic third-person shooter. Heroes, missions, monsters, bots and Wi-Fi rooms are gone. Gold from older saves is kept, and the level becomes a first soldier level.
 
 **Added**
-- Eleven soldiers with real people and motion capture, 29 weapons, outfits and weapon skins, seven maps with real surfaces.
+- Eleven soldiers with real people and motion capture, 29 weapons, outfits and weapon skins, seven maps with real surfaces, houses with windows and doors, vehicles, and a town, forest or harbour behind the walls.
 - Free look in all directions, jumping, kneeling, lying down, sprinting, sniper scope, grenades, knives, armour, medkits, one skill per soldier.
 - Exact hits: only the drawn body counts, exactly under the crosshair. The points that can be hit are measured from the drawn soldier in every stance and step.
 - Modes with real players only: 1v1, 3v3 Control, 5v5 Team Deathmatch, 10v10 Domination, free for all, Bomb, private rooms.
 - Rankings of the day, the week and the month with rewards, a season rating per mode, an event for every day of the week.
 - Training ground with three drills, daily and weekly tasks, career goals.
-- New HUD and menus, twelve crosshairs, keyboard, mouse and controller.
+- New HUD and menus, twelve crosshairs, keyboard, mouse and controller. Every button can be moved and resized.
 - A one-command installation of the server with its own certificate.
 
 **Changed**
