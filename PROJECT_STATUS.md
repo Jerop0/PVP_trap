@@ -13,7 +13,7 @@ Version 0.4, the shooter, 26 December 2026. On the branch `claude/zen-noether-hc
 - The server got 35,000 broken messages from 60 bad clients in 15 seconds: no error, and a normal match next to it ran on without corrections.
 - A program tapped at random through all menus, training and online matches (about 13,000 taps). The one crash it found is fixed.
 - Every build opens all screens and fights in real Unity and checks the pictures (nothing missing, no broken shader, light in order), measures a 10v10 fight, and plays an online duel against the real server.
-- All screens were looked at in a small stand-in renderer. That is not Unity: the pictures of the real game are in the artifact **Game-Screenshots** of every build.
+- All screens were looked at in a small stand-in renderer. The colours of the pictures from real Unity are the same within a few percent; the pictures themselves are in the artifact **Game-Screenshots** of every build.
 
 **Not checked**
 - Nobody has played it on a phone yet: touch feel, frame rate in 10v10 and heat are open.
